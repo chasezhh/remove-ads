@@ -25,16 +25,16 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 
 `script/` 下的脚本由主配置 `[Script]` 段通过远程 URL 引用，**无需手动添加**。
 原先这 3 个脚本用的是 `script-path=dyxs.js` 这类相对路径，依赖设备本地文件——
-换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 Gitee 远程地址。
+换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 GitHub 远程地址。
 
 ## 在 Shadowrocket 中使用
 
 1. 把 `sr_cnip_ad-slim.conf` 导入 Shadowrocket（配置 → 右上角 → 添加配置 → 从文件导入）
 2. 在「模块」页面添加本仓库的四个 `.module`：
-   - `https://gitee.com/chasezh/remove-ads/raw/master/module/bilibili.module`
-   - `https://gitee.com/chasezh/remove-ads/raw/master/module/app-ads-cn.module`
-   - `https://gitee.com/chasezh/remove-ads/raw/master/module/douyin.module`
-   - `https://gitee.com/chasezh/remove-ads/raw/master/module/sr_proxy_exempt.module`（贴吧修复，**顺序见下**）
+   - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/bilibili.module`
+   - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/app-ads-cn.module`
+   - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/douyin.module`
+   - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/sr_proxy_exempt.module`（贴吧修复，**顺序见下**）
 3. 若你另外订阅了外部的 GMOogway `sr_reject_list.module`，务必把 `sr_proxy_exempt.module`
    拖到它**上方**——模块规则优先于配置规则，顺序反了会导致百度贴吧首页提示「网络异常」。
    详见下方「外部来源标注 ③」。
@@ -77,11 +77,14 @@ push.sh       Git Bash / macOS / Linux 用：bash push.sh
 > 这两个脚本属于**本地工具**，已在 `.gitignore` 中排除，不会上传到本仓库。
 > 首次克隆仓库后需自行创建，或从本地副本保留。
 
-首次推送会弹出 Git Credential Manager 登录窗口：
+首次推送会要求输入 GitHub 凭据：
 
-- 用户名：`chasezh`
-- 密码：**Gitee 私人令牌**，不是登录密码
-  （Gitee → 设置 → 私人令牌 → 生成新令牌，勾选 `projects` 权限）
+- 用户名：`chasezhh`
+- 密码：**GitHub Personal Access Token**，不是登录密码
+  （GitHub → Settings → Developer settings → Personal access tokens →
+  Generate new token（classic），勾选 `repo` 权限）
+- 本仓库已配置独立的凭据文件 `~/.git-credentials-chasezhh`，与其他账号隔离，
+  不会影响本机已有的 GitHub / Gitee 凭据。
 
 ## 维护方式
 
