@@ -1,0 +1,19 @@
+# 本地推送脚本：只在本机使用，不上传到远程仓库
+push.sh
+push.bat
+
+# 校验脚本（本地工具）
+verify_split.py
+split_conf.py
+script/verify_scripts.js
+
+# 备份文件
+*.bak
+*.bak-*
+*.orig
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
