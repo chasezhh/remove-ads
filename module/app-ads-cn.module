@@ -1,5 +1,5 @@
 #!name=国内 App 广告拦截
-#!desc=肯德基 / 顺丰 / 腾讯广点通 / 知乎 / 网易云音乐 / 通用广告拦截（抓包确认）
+#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 腾讯广点通 / 知乎 / 网易云音乐 / 通用广告拦截（抓包确认）
 
 [Rule]
 DOMAIN,dynamicad.kfc.com.cn,REJECT
@@ -10,6 +10,8 @@ DOMAIN-SUFFIX,pgdt.gtimg.cn,REJECT
 DOMAIN-SUFFIX,ugdtimg.com,REJECT
 DOMAIN-SUFFIX,gdtimg.com,REJECT
 DOMAIN-SUFFIX,mi.gdt.qq.com,REJECT
+# 掌上英雄联盟：腾讯广点通开屏广告拉取接口 /exapp（Charles 抓包确认，2026-12-05）
+DOMAIN-SUFFIX,us.l.qq.com,REJECT
 DOMAIN-SUFFIX,zhihu-analytics.zhihu.com,REJECT
 DOMAIN-SUFFIX,hwwt8.com,REJECT
 # 网易云音乐：广告素材域（抓包确认，独立第三方域，拦截不影响主业务）
