@@ -1,5 +1,5 @@
 #!name=国内 App 广告拦截
-#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 腾讯广点通 / 知乎 / 网易云音乐 / 通用广告拦截（抓包确认）
+#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 腾讯广点通 / 知乎 / 网易云音乐 / 通用广告拦截（抓包确认）
 
 [Rule]
 DOMAIN,dynamicad.kfc.com.cn,REJECT
@@ -16,11 +16,20 @@ DOMAIN-SUFFIX,zhihu-analytics.zhihu.com,REJECT
 DOMAIN-SUFFIX,hwwt8.com,REJECT
 # 网易云音乐：广告素材域（抓包确认，独立第三方域，拦截不影响主业务）
 DOMAIN-SUFFIX,reachmax.cn,REJECT
+# 微博：19 条缓存广告（wbpullad.lua）素材域，抓包确认素材 100% 落在这两个域
+DOMAIN,kadmimage.biz.weibo.com,REJECT
+DOMAIN,adimg.uve.weibo.com,REJECT
+# 微博：开屏广告拉取 / 投放策略 / 淘宝开屏 logo
+DOMAIN,bootpreload.uve.weibo.com,REJECT
+DOMAIN,adstrategy.biz.weibo.com,REJECT
+DOMAIN,nb-ssp.oss-cn-beijing.aliyuncs.com,REJECT
 
 [URL Rewrite]
 # 网易云音乐：开屏/广告 API 与核心业务同域，只能按路径拦截（需 MITM 解密）
 ^https?:\/\/interface3\.music\.163\.com\/eapi\/ad\/ - reject
 ^https?:\/\/interface3\.music\.163\.com\/xeapi\/ad\/ - reject
+# 微博：WBox 缓存广告拉取接口，与 WBox 业务同域，按路径精确拦截
+^https?:\/\/wbapp\.uve\.weibo\.com\/wbapplua\/wbpullad\.lua(\?|$) - reject
 
 [MITM]
-hostname = interface3.music.163.com
+hostname = interface3.music.163.com, wbapp.uve.weibo.com
