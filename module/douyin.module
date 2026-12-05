@@ -1,0 +1,26 @@
+#!name=抖音头条系广告拦截
+#!desc=抖音/TikTok/穿山甲 SDK 遥测与广告素材域名拦截（仅 REJECT，PROXY 规则留在主配置）
+
+[Rule]
+DOMAIN-SUFFIX,mcs-va.tiktokv.com,REJECT
+DOMAIN-SUFFIX,log.tiktokv.com,REJECT
+DOMAIN-SUFFIX,mon.tiktokv.com,REJECT
+DOMAIN-SUFFIX,mon.us.tiktokv.com,REJECT
+DOMAIN-SUFFIX,rtc-logger-va.tiktokv.com,REJECT
+DOMAIN-SUFFIX,rtlog.tiktokv.com,REJECT
+DOMAIN-SUFFIX,xlog-va.tiktokv.com,REJECT
+DOMAIN-SUFFIX,xlog.tiktokv.com,REJECT
+DOMAIN-SUFFIX,v3-be-pack.pglstatp-toutiao.com,REJECT
+DOMAIN-SUFFIX,log-api.pangolin-sdk-toutiao-b.com,REJECT
+DOMAIN-SUFFIX,api-access.pangolin-sdk-toutiao.com,REJECT
+DOMAIN-SUFFIX,p26-be-pack-sign.pglstatp-toutiao.com,REJECT
+DOMAIN-SUFFIX,sf3-fe-tos.pglstatp-toutiao.com,REJECT
+DOMAIN-SUFFIX,lf1-cdn-tos.bytegoofy.com,REJECT
+DOMAIN-SUFFIX,ether-pack.pangolin-sdk-toutiao.com,REJECT
+DOMAIN-SUFFIX,p9-be-pack-sign.pglstatp-toutiao.com,REJECT
+DOMAIN-SUFFIX,v6-be-pack-nxyd.pglstatp-toutiao.com,REJECT
+DOMAIN-SUFFIX,p3-be-pack-sign.pglstatp-toutiao.com,REJECT
+DOMAIN-SUFFIX,p6-be-pack-sign.pglstatp-toutiao.com,REJECT
+DOMAIN-SUFFIX,lf-cdn-tos.bytescm.com,REJECT
+URL-REGEX,^https:\/\/sf3-fe-tos\.pglstatp-toutiao\.com\/obj\/ad-pattern,REJECT
+DOMAIN-SUFFIX,pglstatp-toutiao.com,REJECT
