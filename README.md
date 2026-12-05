@@ -41,7 +41,7 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 4. 确认 `[MITM]` 已开启并按提示安装、信任证书
 
 > ⚠️ **关于 MITM 证书**：仓库里的配置**不含** `ca-p12` / `ca-passphrase`。
-> 原配置曾内嵌 CA 私钥（PKCS#12，口令 `Shadowrocket`），而本仓库是公开的——
+> 原配置曾内嵌 CA 私钥（PKCS#12），而本仓库是公开的——
 > 私钥一旦推送，任何人都能解密你的 HTTPS 流量。现已移除。
 > 首次导入后 Shadowrocket 会自动生成新 CA，请到「HTTPS 解密」重新安装证书，
 > 并在 iOS「设置 → 通用 → 关于本机 → 证书信任设置」中信任它。
@@ -65,27 +65,6 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 **模块规则优先于配置规则。** 若某域名被模块 REJECT 覆盖而你需要它走代理，
 必须在配置段 1「代理豁免」中显式加一条 `PROXY` 规则。
 
-## 推送更新（Windows）
-
-双击运行 **`push.bat`** 即可，无需命令行。它会自动完成：暂存 → 提交 → 推送 → 校验 raw URL。
-
-```
-push.bat      Windows 双击运行（推荐）
-push.sh       Git Bash / macOS / Linux 用：bash push.sh
-```
-
-> 这两个脚本属于**本地工具**，已在 `.gitignore` 中排除，不会上传到本仓库。
-> 首次克隆仓库后需自行创建，或从本地副本保留。
-
-首次推送会要求输入 GitHub 凭据：
-
-- 用户名：`chasezhh`
-- 密码：**GitHub Personal Access Token**，不是登录密码
-  （GitHub → Settings → Developer settings → Personal access tokens →
-  Generate new token（classic），勾选 `repo` 权限）
-- 本仓库已配置独立的凭据文件 `~/.git-credentials-chasezhh`，与其他账号隔离，
-  不会影响本机已有的 GitHub / Gitee 凭据。
-
 ## 维护方式
 
 - **改上游广告集** → 编辑 `adblock.list` / `johnshall.list`，push 后 Shadowrocket 自动更新
@@ -100,63 +79,6 @@ push.sh       Git Bash / macOS / Linux 用：bash push.sh
 - 原始 `[Rule]` 条目 83,581 = 主配置 1,047 + `.list` 82,504 + 模块 32
 - 丢失规则 **0** 条
 - 策略反转 **0** 处
-
-校验脚本：`verify_split.py`
-
-## 已知问题
-
-`adblock.list` 源自 2023-07-14 的 AdBlock 规则快照，已过期约 3 年。
-其中的域名大多仍有效，但建议后续替换为 Johnshall 的最新规则集。
-
-**知乎脚本 pattern 过宽（已修）** — 主配置第 1281 行原为：
-
-```
-pattern=^https:\/\/api|appcloud2|www\.zhihu\.com\/     ← 已废弃
-```
-
-正则 `|` 优先级最低，实际被拆成三个独立分支，其中 `^https:\/\/api` 只锚定开头、
-不限定域名。因此**任何 `https://api*` 的 URL 都会命中知乎脚本**，实测误匹配：
-`api.bilibili.com`、`api.live.bilibili.com`、`api.vc.bilibili.com`、
-`api.biliapi.net`、`api.m.jd.com`（均在 MITM 解密列表内），另有 2 个域名欺骗变体
-（`api.zhihu.com.evil.com`、`api.zhihu.com.cn`）也会命中。
-
-知乎脚本对非知乎响应会走 `else` 分支，`JSON.parse` 后重新 `JSON.stringify` 回写，
-可能改动 B 站/京东接口的响应结构。现已改为：
-
-```
-pattern=^https:\/\/(?:api|appcloud2|www)\.zhihu\.com\/
-```
-
-验证（`verify_zhihu_pattern.py`）：8 个目标 URL 全部命中（无漏拦），
-11 个干扰 URL 全部不命中（无误拦）。
-
-**脚本 `$done({})` 后缺 `return`（已修）** — 三个脚本开头原为：
-
-```js
-if (!$response.body) { $done({}); }     ← 已废弃
-```
-
-`$done()` 不会终止执行，缺少 `return` 时会继续往下走，导致 `body.replace()` 或
-`JSON.parse(undefined)` 抛错。实测修复前三个脚本在空响应下**全部抛 TypeError**。
-
-> ⚠️ 注意：修这个问题时**不能用顶层 `return`**。若 Shadowrocket 按裸脚本而非
-> 函数包装执行，顶层 `return` 会触发 `SyntaxError: Illegal return statement`，
-> 导致**整个脚本彻底失效**——比原 bug 严重得多。因此改用 `else` 结构包裹主体，
-> 两种执行方式下都合法。
-
-现改为：
-
-```js
-if (!$response.body) {
-    $done({});
-} else {
-    // ... 原有逻辑 ...
-}
-```
-
-验证（`script/verify_scripts.js`，本地工具，不上传仓库）：88 项断言全部通过，
-覆盖裸脚本与函数包装**两种执行模式**、空响应（null / undefined / 空串）、
-正常去广告逻辑、非目标 URL 与非 GET 方法不改动。
 
 ## 外部来源标注
 
