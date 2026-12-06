@@ -78,18 +78,36 @@ DOMAIN,p3-sign.douyinpic.com,REJECT
 # 进吧/详情页（frs/page）、Tab 列表页（frs/generalTabList）与吧内帖子列表（frs/threadlist）
 # 四个接口。注意 frs/threadlist 是吧内页翻页加载广告的接口，漏掉它淘宝双12等广告会原样显示。
 # [URL Rewrite] 只能拦请求、删不掉响应里的 item（会留空白占位），必须改响应体。
-# 脚本按 protobuf wire format 盲解析字段树，定位并「整条删除」广告 item，
-# 再自底向上重算所有祖先的 length 前缀；其余字段 raw 原样透传。
-# 已验证：143665B / 50 条 feed -> 50→49 条，其余 49 条逐字节完全一致（2026-12-06 抓包）
-# 真机实测：Shadowrocket binary-body-mode=1 可正常回写二进制 body，广告整条消失。
+#
+# 2026-12-06 重写：按 Tieba 的 .proto 字段号「精准删除广告字段」：
+#   frs/page           吧头 forum.banner_list 里带广告特征的 app 条目（fn33→fn1）、
+#                      thread_list 的直播/广告贴（fn7 含 fn113）、activityhead 的 is_ad、
+#                      page_data.feed_list 里的直播/广告卡片（fn126→fn2）
+#   frs/threadlist     data.banner_list 里带广告特征的 app 条目（fn3→fn1）
+#   generalTabList     data.app_list 里带广告特征的 app 条目（fn10）
+#   personalized       data.banner_list 广告条目（fn9）、live_answer（fn17）、直播贴
+# 其余字段 raw 原样透传，只自底向上重算受影响祖先的 length 前缀。
+#
+# 【为什么重写】旧版对整棵字段树盲扫「广告特征」再整段删除，把 frs/page 的
+# data.forum（吧信息：吧名/头像/导航 Tab，4412B）误判成广告整条删掉（只因它内部
+# banner 广告位 fn33 占 69.8%），真机表现为「弹窗提示已删除广告，但整页无内容」。
+# 现在只从「重复列表」里删广告条目，绝不删除承载页面主体的单体 message。
+#
+# 已验证（2026-12-06 17:34 真机抓包 frs/page cmd=301001，209931B）：
+#   data.forum 保留（4412B → 1339B，吧名/导航全在）、3 条 banner 广告条目全部删除
+#   （共 -3073B）、广告特征 0 残留、13 条 thread_list 与 12 张 feed_list 卡片原样保留、
+#   其余 209/210 个 data 子字段逐字节一致。
+#
+# 回写：只 $done({ body })（二进制），与社区成熟方案（app2smile/rules）一致，
+# 不手动改 Content-Type / Content-Length，避免客户端按错误类型解析。
 # 脚本全路径 fail-open：任何解析异常都 $done({}) 原样放行，不会写坏响应。
 # 需要 Shadowrocket 2.1.90+（binary-body-mode 参数）。
 # 【重要】script-update-interval=3600（每小时自动检查更新）：设为 0 会关闭自动更新，
 # 模块订阅更新后真机仍用首次下载的旧脚本缓存——历次脚本修复将全部失效！
 # 之前误设为 86400（每天），导致"改完脚本后最新页仍无数据"要等一天才生效；改 3600 加快刷新。
-# 请求预处理：去掉 Accept-Encoding，让服务端直接返回裸 protobuf（脚本内另有 gzip 兜底）
-tieba_identity = type=http-request,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,timeout=10,script-update-interval=3600,enable=true
-# 响应改写：binary-body-mode=1 才能拿到二进制 body；max-size=0 表示不限大小
+#
+# 响应改写：binary-body-mode=1 才能拿到二进制 body；max-size=0 表示不限大小。
+# （不再挂 http-request 预处理脚本：客户端会自动解压 gzip，脚本内另有 gzip 兜底。）
 tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=3600,enable=true
 
 [MITM]

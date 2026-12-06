@@ -32,8 +32,12 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 > 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）、
 > `frs/generalTabList`（Tab 列表页）与 `frs/threadlist`（吧内帖子列表页）四个接口；
 > `[URL Rewrite]` 只能拦请求、删不掉响应里的 item（会留空白占位）。
-> 该脚本按 protobuf wire format 盲解析字段树，整条删除广告 item 后
-> 自底向上重算 length 前缀，其余字段原样透传；全路径 fail-open，解析异常即原样放行。
+> 该脚本按 Tieba 的 `.proto` 字段号**精准删除广告字段**：只从重复列表里删除广告条目
+> （吧头 banner 广告位、直播/广告贴、feed_list 直播卡片等），其余字段原样透传，
+> 并自底向上重算 length 前缀；全路径 fail-open，解析异常即原样放行。
+> **绝不删除承载页面主体的单体 message**——旧版盲扫特征曾把 `data.forum`（吧信息）当广告
+> 整条删掉，真机表现为「提示过滤成功但整页无内容」，2026-12-06 已重写修复。
+> 回写只 `$done({ body })`，不改 `Content-Type` / `Content-Length`。
 > 需要 Shadowrocket **2.1.90+**（`binary-body-mode` 参数）与 MITM 解密 `tiebac.baidu.com`。
 
 ## 在 Shadowrocket 中使用
@@ -155,9 +159,21 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
   gimytv/tkys/qianoo/libvio）：依赖的 `ddgksf2013/Html/*.css` 样式仓库被作者删除，
   属死规则，已于 2026-12-04 清理，详见主配置第 1289–1293 行注释。
 
+### ⑧ 贴吧 protobuf 字段号 / 去广告思路参考 → `script/tieba_strip_ad.js`
+
+- 来源项目：app2smile / rules（贴吧去广告插件 `tieba.plugin` 与 `js/tieba-proto.js`）
+- 仓库地址：https://github.com/app2smile/rules
+- 参考内容：Tieba 各接口的 `.proto` 字段号（`FrsPageResIdl` / `FrsPageDataRes` /
+  `ForumInfo` / `BannerList` / `App` / `PageData` / `ThreadListDataRes` /
+  `PersonalizedDataRes` / `GeneralTabListDataRes` 等），以及「只清广告字段、
+  不删除页面主体 message」「回写只 `$done({body})`、不改响应头」的做法。
+- 说明：本仓库脚本为**独立实现**（自带零依赖的 protobuf wire format 编辑层），
+  未拷贝其代码；仅按上述公开协议字段号定位广告字段。抓包验证见 `module/app-ads-cn.module` 注释。
+
 ---
 
 **本仓库自建、非外部引用**：`module/app-ads-cn.module`、`module/douyin.module`、
 `module/sr_proxy_exempt.module`、本地脚本 `script/dyxs.js` / `script/Mitaku.js` /
-`script/zhihu.js`（已修知乎 pattern 过宽与 `$done({})` 空响应两个 bug），
-以及 app 专属规则——均由 Charles / Shadowrocket 抓包实测确认（2026-12-05）。
+`script/zhihu.js`（已修知乎 pattern 过宽与 `$done({})` 空响应两个 bug）/
+`script/tieba_strip_ad.js`（2026-12-06 按 .proto 字段号重写，修复「删广告后整页空白」），
+以及 app 专属规则——均由 Charles / Shadowrocket 抓包实测确认（2026-12-05 / 2026-12-06）。
