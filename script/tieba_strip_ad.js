@@ -273,6 +273,85 @@ function hasPostIdentity(payload) {
   return false;
 }
 
+/* ------------------------------------------------------------------ *
+ * 【反向保护 v3】吧名（bar name）判定 —— 独立于 card_type 的第二道保险
+ * ------------------------------------------------------------------ *
+ * 为什么需要：card_type 是「卡片类型」，若广告平台新增一种卡片类型且恰好与帖子
+ * 同名，单靠 card_type 会失去保护。吧名是「这条内容属于哪个吧」，广告没有归属吧，
+ * 因此是语义上更硬的判据。
+ *
+ * 实测（5 份 personalized 响应，共 58 条帖子 + 5 条广告）：
+ *   帖子 58/58 命中（覆盖率 100%）—— .155.2 命中 56，fname/forum_name 命中 2
+ *   广告  0/5  命中 —— 两种载体均为零
+ *
+ * 吧名有两种载体，必须都检测才能做到 100%：
+ *   A) .155.2（主要载体）：item 顶层 fn=155 的子字段 2，值为纯吧名。
+ *      实测与 fid 严格一一对应：fid=230263→"北京公交"、254697→"kimi"、
+ *      2464803→"国产手办"、15965047→"守望先锋"。fn=155 整体是「吧信息块」。
+ *   B) fname / forum_name KV（仅完整结构帖子）：这类 item 没有 .234 精简 KV，
+ *      走 .1.2.x 渲染树，吧名放在 KV 对里（\x0a<len>"fname"\x12<len>值）。
+ *
+ * 【重要】广告的 fid/tid 是「键存在、值为空」（tid\x12\x00 / fid\x12\x00，
+ * 长度前缀为 0）。因此这里对 KV 载体**强制要求值长度 >= 1**，
+ * 否则广告的空占位符会被误判成有吧名，导致广告漏删。
+ *
+ * 【不要改成「广告专属特征可覆盖本保护」】2026-12-06 实测：列表容器同时含吧名
+ * （装帖子）和广告特征（装广告），一旦覆盖就会整页 feed 删空。
+ * 本保护只阻止「删除本字段」，不阻止递归下钻，因此不影响容器内部的广告定位。
+ *
+ * 已知取舍：若未来广告为了伪装原生而带上假吧名，本保护会漏删该广告
+ * （宁可漏删广告，不可误删帖子）。 */
+var BAR_KV_PATTERNS = [
+  /* \x0a\x05 "fname" \x12 */
+  [0x0a, 0x05, 0x66, 0x6e, 0x61, 0x6d, 0x65, 0x12],
+  /* \x0a\x0a "forum_name" \x12 */
+  [0x0a, 0x0a, 0x66, 0x6f, 0x72, 0x75, 0x6d, 0x5f, 0x6e, 0x61, 0x6d, 0x65, 0x12]
+];
+
+/* 吧名文本判定：长度 1~64 且不含控制字符（UTF-8 中文占多字节，>=0x80 合法） */
+function isBarText(raw) {
+  if (!raw || raw.length < 1 || raw.length > 64) return false;
+  for (var i = 0; i < raw.length; i++) if (raw[i] < 0x20) return false;
+  return true;
+}
+
+/* 载体 A：结构化判定 item 顶层是否存在 fn=155 且其子字段 2 为非空文本 */
+function hasBarName155(payload) {
+  var top = parseFields(payload, 0, payload.length);
+  if (!top) return false;
+  var i, j, inner;
+  for (i = 0; i < top.length; i++) {
+    if (top[i].fn !== 155 || top[i].wt !== 2) continue;
+    inner = parseFields(payload, top[i].payloadStart, top[i].payloadEnd);
+    if (!inner) continue;
+    for (j = 0; j < inner.length; j++) {
+      if (inner[j].fn !== 2 || inner[j].wt !== 2) continue;
+      if (isBarText(payload.subarray(inner[j].payloadStart, inner[j].payloadEnd))) return true;
+    }
+  }
+  return false;
+}
+
+/* 载体 B：fname / forum_name KV 字节序列，且值长度必须 >= 1 */
+function hasBarNameKV(payload) {
+  var p, i, j, nd, lenByte;
+  for (p = 0; p < BAR_KV_PATTERNS.length; p++) {
+    nd = BAR_KV_PATTERNS[p];
+    for (i = 0; i + nd.length < payload.length; i++) {
+      if (payload[i] !== nd[0]) continue;
+      for (j = 1; j < nd.length; j++) if (payload[i + j] !== nd[j]) break;
+      if (j !== nd.length) continue;
+      lenByte = payload[i + nd.length];
+      if (lenByte >= 1 && lenByte <= 64) return true;  // 值非空才算有吧名
+    }
+  }
+  return false;
+}
+
+function hasBarName(payload) {
+  return hasBarName155(payload) || hasBarNameKV(payload);
+}
+
 function rewriteMessage(b, base, marks, depth) {
   var fields = parseFields(b, 0, b.length);
   if (!fields) return { changed: false, removed: 0, bytes: b };
@@ -321,9 +400,13 @@ function rewriteMessage(b, base, marks, depth) {
     } else if (looksLikeContainer(childFields)) {
       reject = 'looks-like-container';
     } else if (hasPostCardType(payload)) {
-      // 反向保护：card_type 为 normal/video/question/commentForwardCard 的是真实帖子，
+      // 反向保护①：card_type 为 normal/video/question/commentForwardCard 的是真实帖子，
       // 绝不整段删除（实测这 4 种 card_type 的 strong 特征数全部为 0）。
       reject = 'has-post-card-type';
+    } else if (hasBarName(payload)) {
+      // 反向保护②：带吧名的必是真实帖子（广告没有归属吧，实测 0/5 命中）。
+      // 与 card_type 互为独立保险：任一命中即保护，防止广告平台新增卡片类型时失去屏障。
+      reject = 'has-bar-name';
     } else if (removed >= MAX_REMOVE) {
       reject = 'max-remove-reached';
     }
@@ -533,6 +616,10 @@ if (typeof module !== 'undefined' && module.exports) {
     collectMarks: collectMarks,
     asciiBytes: asciiBytes,
     AD_MARKS: AD_MARKS,
+    hasPostCardType: hasPostCardType,
+    hasBarName: hasBarName,
+    hasBarName155: hasBarName155,
+    hasBarNameKV: hasBarNameKV,
     getLastRemoved: function () { return LAST_REMOVED; },
     getLastRejected: function () { return LAST_REJECTED; },
     describeRejected: describeRejected
