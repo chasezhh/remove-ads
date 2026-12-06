@@ -80,8 +80,10 @@ var LAST_REMOVED   = [];
  * 用于定位「特征命中 N 处却一条都没删」——没有它就只能猜。 */
 var LAST_REJECTED  = [];
 
-/* 若手机端回写后页面空白/解析失败，把下面改成 true 再试一次（部分版本只认 binary string） */
-var BODY_AS_STRING = false;
+/* body 回写类型：'auto' = 跟随 $response.body 原始类型（默认，最稳）
+ * 真机「请求命中+删除成功但页面空白」即回写类型不匹配所致：读进来 string 就必须写回 string。
+ * 若 auto 仍异常，可强制 true(binary string) 或 false(Uint8Array) 手动试。 */
+var BODY_AS_STRING = 'auto';
 
 /* 验证期建议保持 true：每次命中 personalized 会弹一条通知，直接告诉你结果或失败原因。
  * 已验证可用（2026-12-06 真机确认可过滤广告），改成 false 关闭通知。
@@ -669,7 +671,14 @@ function run() {
     // ---- 响应阶段 ----
     if (typeof $response === 'undefined' || !$response) { doneResp({}, 'no-response'); return; }
 
-    var bytes = toUint8Array(responseBodySlot());
+    var rawSlot = responseBodySlot();
+    /* 【2026-12-06 诊断】记录 $response.body 的原始类型，回写时写回同类型。
+     * 真机出现「请求命中 + 已删除1条 + 页面空白」：删除量仅 2%，不是删空，
+     * 而是回写 body 的类型客户端不认。不同 Shadowrocket 版本 binary-body-mode
+     * 下 $response.body 有的是 Uint8Array、有的是 binary string。
+     * 读进来是 string 就写回 string，是 Uint8Array 就写回 Uint8Array。 */
+    var incomingIsString = (typeof rawSlot === 'string');
+    var bytes = toUint8Array(rawSlot);
     if (!bytes || bytes.length < 2) {
       notify('贴吧去广告', '未拿到响应体', '$response 里没有可用的 body 槽，或 body 过短');
       doneResp({}, 'no-body');
@@ -714,13 +723,17 @@ function run() {
     }
     headers['Content-Length'] = String(r.bytes.length);
 
-    var out = BODY_AS_STRING ? toBinaryString(r.bytes) : r.bytes;
+    /* 回写同类型：BODY_AS_STRING 作为强制开关保留（'auto'=跟随输入类型） */
+    var writeAsString = (BODY_AS_STRING === 'auto') ? incomingIsString : (BODY_AS_STRING === true);
+    var out = writeAsString ? toBinaryString(r.bytes) : r.bytes;
     headers['X-Tieba-Diag'] = SCRIPT_VERSION + '|removed|n=' + r.removed +
-      '|bytes=' + bytes.length + '>' + r.bytes.length + '|bodyType=' +
-      (BODY_AS_STRING ? 'string' : 'uint8');
+      '|bytes=' + bytes.length + '>' + r.bytes.length +
+      '|in=' + (incomingIsString ? 'string' : 'uint8') +
+      '|out=' + (writeAsString ? 'string' : 'uint8');
     notify('贴吧去广告', '已删除 ' + r.removed + ' 条广告 item',
       '响应 ' + bytes.length + 'B → ' + r.bytes.length + 'B，减少 ' +
-      (bytes.length - r.bytes.length) + 'B');
+      (bytes.length - r.bytes.length) + 'B｜body ' +
+      (incomingIsString ? 'string' : 'uint8') + '→' + (writeAsString ? 'string' : 'uint8'));
     $done({ headers: headers, body: out });
   } catch (e) {
     notify('贴吧去广告', '脚本异常（已放行）', String(e && e.message ? e.message : e));
