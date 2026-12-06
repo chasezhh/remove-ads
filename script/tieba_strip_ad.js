@@ -290,15 +290,28 @@ function isAdAggregate(payload, childFields) {
    * 不整段删就只会删掉 5 个 fn1、留下 4B 的空壳 item，广告位照样占位。
    * 全量扫描 1467 个 item，此判据仅命中 6 条，逐条核实全部是真广告。 */
   if (childFields.length >= 2 && childFields.length <= 20) {
-    var allStrong = true;
+    var allAd = true;
     for (i = 0; i < childFields.length; i++) {
       var subC = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
-      if (!collectMarks(subC).some(function (m) { return m.strong; })) {
-        allStrong = false;
+      /* 【安全收紧 2026-12-06】不能只靠 strong 字符串：ad_show_type / ad_click_type
+       * 这类埋点字段也会出现在正常帖子的统计信息里。真机曾出现「最新 Tab 页」整页
+       * 每条帖子都被判成广告、列表被删空（页面无数据）。因此额外要求每个子字段
+       * 都带 fn29+fn30 广告素材容器结构——正常帖子的埋点绝无此结构。
+       * 已核实：被本判据命中的 6 条真广告全部满足。 */
+      var has29 = false, has30 = false;
+      var subFields = parseFields(subC, 0, subC.length);
+      if (!subFields) { allAd = false; break; }
+      for (var t = 0; t < subFields.length; t++) {
+        if (subFields[t].fn === 29) has29 = true;
+        if (subFields[t].fn === 30) has30 = true;
+      }
+      if (!has29 || !has30 ||
+          !collectMarks(subC).some(function (m) { return m.strong; })) {
+        allAd = false;
         break;
       }
     }
-    if (allStrong) return true;
+    if (allAd) return true;
   }
   return false;
 }
@@ -546,8 +559,14 @@ function stripAdItems(bytes) {
   if (!parseFields(r.bytes, 0, r.bytes.length)) {
     return { changed: false, removed: 0, bytes: bytes, marks: marks.length, reason: 'selfcheck-failed' };
   }
+  /* 【安全兜底 2026-12-06】删掉超过原响应一半 = 极可能误删了整个列表（页面无数据）。
+   * 实测正常广告占响应 30~44%，50% 阈值不会误伤任何已知样本。
+   * 宁可漏删广告，绝不能让页面空白。 */
+  if ((bytes.length - r.bytes.length) * 2 > bytes.length) {
+    return { changed: false, removed: 0, bytes: bytes, marks: marks.length, reason: 'too-much-deleted' };
+  }
   return {
-    changed: true, removed: r.removed, bytes: r.bytes,
+    changed: true, removed: r.bytes.length < bytes.length ? r.removed : 0, bytes: r.bytes,
     marks: marks.length, reason: 'ok'
   };
 }
@@ -609,6 +628,7 @@ var REASON_TEXT = {
   'no-marks': '响应里没找到广告特征（body 可能不是二进制，或广告字段已变化）',
   'nothing-removed': '找到特征但没定位到可删的 item',
   'too-many': '可删 item 数量异常，已整体放弃',
+  'too-much-deleted': '删除量超过响应一半（疑似整页被当广告），已放行原响应',
   'selfcheck-failed': '改写后 protobuf 结构自检未通过，已放行原响应'
 };
 
