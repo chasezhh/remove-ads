@@ -532,14 +532,10 @@ function responseBodySlot() {
   return null;
 }
 
+/* 全部提示已按用户要求移除：保留函数签名兼容调用点，函数体恒为空。
+ * 即使手机端仍缓存着 DEBUG=true 的旧脚本，新版本下载后也不会再弹任何通知。 */
 function notify(title, sub, msg) {
-  if (!DEBUG) return;
-  try {
-    if (typeof $notification !== 'undefined' && $notification &&
-        typeof $notification.post === 'function') {
-      $notification.post(title, sub, msg);
-    }
-  } catch (e) { /* 通知失败不影响主流程 */ }
+  return;  // 静音：不发送任何通知
 }
 
 /* gzip 兜底：正常情况下客户端已解压，只有拿到裸 gzip 时才需要 */

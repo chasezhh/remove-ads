@@ -108,7 +108,9 @@ DOMAIN,p3-sign.douyinpic.com,REJECT
 #
 # 响应改写：binary-body-mode=1 才能拿到二进制 body；max-size=0 表示不限大小。
 # （不再挂 http-request 预处理脚本：客户端会自动解压 gzip，脚本内另有 gzip 兜底。）
-tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=3600,enable=true
+# 【强制刷新】script-path 尾部的 ?v=20261206b 是缓存击穿参数：URL 变了 Shadowrocket 才会
+# 立即重新下载脚本；否则即使更新订阅，也会沿用旧缓存（通知提示关不掉就是这个原因）。
+tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js?v=20261206b,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=3600,enable=true
 
 [MITM]
 # 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置
