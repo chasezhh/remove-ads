@@ -1,5 +1,5 @@
 #!name=国内 App 广告拦截
-#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 百度贴吧 / 腾讯广点通 / 知乎 / 网易云音乐 / 网页推广弹窗 / 通用广告拦截（抓包确认）
+#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 百度贴吧 / 威锋 / 腾讯广点通 / 知乎 / 网易云音乐 / 网页推广弹窗 / 通用广告拦截（抓包确认）
 
 [Rule]
 DOMAIN,dynamicad.kfc.com.cn,REJECT
@@ -58,6 +58,21 @@ DOMAIN,gdfp.gifshow.com,REJECT
 # 注意：douyinpic.com 是字节系通用图片 CDN，这里只精确拦 p3-sign 子域；
 #      若发现抖音等 App 图片异常，删掉本条即可
 DOMAIN,p3-sign.douyinpic.com,REJECT
+# 威锋（WeiFeng App 7.1.2）：广告 SDK（威锋/元启智光 SSP）。Charles 抓包 2026-12-06：
+#   adx.yuanqizhiguang.cn  /sdk/ad/get（开屏配置）、/ssp/ad/list（首页广告位 ptype=3）
+#   ctrace.yuanqizhiguang.cn  /thirdSimple（10 路聚合竞价，带 lastSplashShowTime）
+#                             /thirdPartyResponse（各 ADN 回包）、/sdkLogPathUrl（日志）
+# 这三个子域只服务威锋广告 SDK，拦掉后广告位拉不到数据（首页正文在 api.wfdata.club，不受影响）。
+DOMAIN-SUFFIX,adx.yuanqizhiguang.cn,REJECT
+DOMAIN-SUFFIX,api.yuanqizhiguang.cn,REJECT
+DOMAIN-SUFFIX,ctrace.yuanqizhiguang.cn,REJECT
+# 威锋首页广告素材：快手联盟广告 CDN（/bs2/adUnionVideo 视频广告封面，实测素材为滴滴出行/美团酒店）
+DOMAIN-SUFFIX,adukwai.com,REJECT
+# 快手联盟广告激活/转化回调（与上方 gdfp.gifshow.com 同族）
+DOMAIN-SUFFIX,partner.gifshow.com,REJECT
+# 说明：抓包里还有一条美团推广转化验证 apimobile.meituan.com/prom/v2/verify（快手渠道点击归因），
+# 该域名是美团正式 API，且按 path 拦截需要把整域加进 MITM 解密（有证书固定/隐私风险），
+# 它只影响广告归因、不影响广告展示，故不在此拦截。
 
 [URL Rewrite]
 # 网易云音乐：开屏/广告 API 与核心业务同域，只能按路径拦截（需 MITM 解密）
