@@ -2,7 +2,8 @@
  * tieba_strip_ad.js
  * 百度贴吧「推荐页」原生广告 item 删除脚本（Shadowrocket / Surge 通用）
  *
- * 目标响应：tiebac.baidu.com /c/f/excellent/personalized?cmd=309264&format=protobuf
+ * 目标响应：tiebac.baidu.com 的 /c/f/excellent/personalized（推荐页）
+ *           与 /c/f/frs/page（进吧页/详情页），均为 format=protobuf
  * 形态：gzip 包裹的 protobuf 二进制，feed 列表里混排一条 card_type=bear 的
  *       穿山甲(csj)原生广告；广告特征以明文 JSON 字符串嵌在 length-delimited 字段里。
  *
@@ -13,7 +14,6 @@
  *
  * 安全边界：任何一步解析失败 / 结构自检不过 / 删除数量异常 -> $done({}) 原样放行。
  *
- * 本文件仅本地使用，不推送到 remove-ads 仓库。
  */
 
 /* ------------------------------------------------------------------ *
@@ -231,6 +231,21 @@ function looksLikeContainer(childFields) {
   return false;
 }
 
+/* 广告聚合 item 例外：一条 item 内打包 4+ 组广告时，每个子字段都含 strong 特征，
+ * 会误触发 looksLikeContainer（防整页删空）。实测 649 个容器候选中仅此类命中，
+ * 真列表容器必有不含广告特征的帖子子字段。
+ * 判定：所有子字段都含 strong 广告特征，且整体无帖子 card_type / 吧名。 */
+function isAdAggregate(payload, childFields) {
+  if (!childFields || childFields.length < CONTAINER_MIN_CHILDREN) return false;
+  if (hasPostCardType(payload) || hasBarName(payload)) return false;
+  var i, sub;
+  for (i = 0; i < childFields.length; i++) {
+    sub = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
+    if (collectMarks(sub).filter(function (m) { return m.strong; }).length === 0) return false;
+  }
+  return true;
+}
+
 /* 【反向保护 v2】以 card_type 区分帖子与广告，不再用 tid/fid。
  *
  * 2026-12-06 修正：原实现「含 tid/fid 即视为帖子、绝不删除」是错的——
@@ -397,7 +412,8 @@ function rewriteMessage(b, base, marks, depth) {
       reject = 'too-small';
     } else if (payload.length > MAX_ITEM_BYTES) {
       reject = 'too-large';
-    } else if (looksLikeContainer(childFields)) {
+    } else if (looksLikeContainer(childFields) &&
+               !isAdAggregate(payload, childFields)) {
       reject = 'looks-like-container';
     } else if (hasPostCardType(payload)) {
       // 反向保护①：card_type 为 normal/video/question/commentForwardCard 的是真实帖子，

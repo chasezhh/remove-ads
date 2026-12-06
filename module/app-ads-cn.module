@@ -81,9 +81,9 @@ DOMAIN,p3-sign.douyinpic.com,REJECT
 # 脚本全路径 fail-open：任何解析异常都 $done({}) 原样放行，不会写坏响应。
 # 需要 Shadowrocket 2.1.90+（binary-body-mode 参数）。
 # 请求预处理：去掉 Accept-Encoding，让服务端直接返回裸 protobuf（脚本内另有 gzip 兜底）
-tieba_identity = type=http-request,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/excellent\/personalized(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,timeout=10,script-update-interval=0,enable=true
+tieba_identity = type=http-request,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,timeout=10,script-update-interval=0,enable=true
 # 响应改写：binary-body-mode=1 才能拿到二进制 body；max-size=0 表示不限大小
-tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/excellent\/personalized(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=0,enable=true
+tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=0,enable=true
 
 [MITM]
 # 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置
