@@ -63,4 +63,8 @@ DOMAIN,gdfp.gifshow.com,REJECT
 ^https?:\/\/wbapp\.uve\.weibo\.com\/wbapplua\/wbpullad\.lua(\?|$) - reject
 
 [MITM]
-hostname = interface3.music.163.com, wbapp.uve.weibo.com
+# 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置
+# sr_cnip_ad-slim.conf 里 40+ 个解密主机（B站 / 知乎 / gdt.qq.com / 顺丰 / YouTube 等）
+# 以及其他模块（如 bilibili.module）的 hostname，导致那些 URL Rewrite 规则静默失效。
+# 加 %APPEND% 后为「追加」，只新增本模块需要的两个主机，不影响任何现有配置。
+hostname = %APPEND% interface3.music.163.com, wbapp.uve.weibo.com
