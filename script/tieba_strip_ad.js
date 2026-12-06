@@ -37,6 +37,10 @@ var AD_MARKS = [
   { key: 'card_bear',    strong: true,  s: 'card_type\x12\x04bear' },
   { key: 'biz_bear',     strong: true,  s: 'business_type\x12\x04bear' },
   { key: 'card_afd',     strong: true,  s: 'card_type\x12\x03afd' },
+  // 2026-12-06 新增：穿山甲 API 广告的卡片类型（实测淘宝双12 那条广告）
+  { key: 'card_apiad',   strong: true,  s: 'card_type\x12\x05apiAd' },
+  { key: 'biz_csjapi',   strong: true,  s: 'business_type\x12\x06csjAPI' },
+  { key: 'biz_afd',      strong: true,  s: 'business_type\x12\x03afd' },
   // weak：辅助交叉验证，单独出现不作为删除依据
   { key: 'bear',         strong: false, s: 'bear' },
   { key: 'ad_title',     strong: false, s: 'ad_title' },
@@ -54,13 +58,25 @@ var MIN_ITEM_BYTES = 100;      // 广告 item 至少这么大
 var MAX_ITEM_BYTES = 500000;   // 绝对上限兜底，防止异常巨型字段
 var MAX_REMOVE     = 10;       // 单次最多删几条，异常即整体放弃
 var MIN_DISTINCT   = 2;        // 至少命中 2 个不同特征
-var MAX_DEPTH      = 8;        // 递归深度上限
+var MAX_DEPTH      = 12;       // 递归深度上限（放宽：广告 item 可能嵌得较深）
 /* 容器判定：子字段数达到该值且存在重复字段号，视为「列表容器」，绝不整段删除。
- * 实测：列表容器 52 个子字段（含 12×fn2 / 13×fn7 / 10×fn40），广告 item 只有 2 个子字段。 */
+ * 实测：列表容器 52 个子字段（含 12×fn2 / 13×fn7 / 10×fn40），广告 item 只有 2 个子字段。
+ * 【不要放宽】2026-12-06 实测：放宽到 8 后「只有 3~7 条 item 的列表容器」会被整段删除，
+ * 导致整页 feed 被删空（输出 0 字节）。4 是经过两份真实抓包验证的安全值。 */
 var CONTAINER_MIN_CHILDREN = 4;
+
+/* 【已撤回的改动，勿重新启用】
+ * 曾尝试「命中广告专属特征时无视 hasPostIdentity 保护」，用于处理「伪装成帖子的广告」。
+ * 实测证明这是错的：列表容器同时含 tid（装着帖子）和专属特征（装着广告），
+ * 覆盖后整页 feed 会被删空。且两份抓包 24 条帖子对专属特征 0 命中、
+ * 2 条广告均不带 tid/fid——该场景在真实数据中并不存在。 */
 
 /* 诊断记录：本次实际删除了哪些字段（供本地测试 / 手机端日志排查） */
 var LAST_REMOVED   = [];
+
+/* 诊断记录：本次「有特征但被判定拦住」的候选字段及拦截原因。
+ * 用于定位「特征命中 N 处却一条都没删」——没有它就只能猜。 */
+var LAST_REJECTED  = [];
 
 /* 若手机端回写后页面空白/解析失败，把下面改成 true 再试一次（部分版本只认 binary string） */
 var BODY_AS_STRING = false;
@@ -215,12 +231,39 @@ function looksLikeContainer(childFields) {
   return false;
 }
 
-/* 【反向保护】正常帖子必带 tid / fid 键值对（protobuf KV：\x0a\x03"tid"\x12<len>...），
- * 广告 item 不带（实测 12/12 帖子有 tid+fid，两份抓包的广告均无）。
- * 命中即视为「具备帖子身份」：绝不整段删除，把误删正常帖子的风险降到零。
- * 注意：只阻止「删除本字段」，不阻止递归——列表容器本身含 tid（因为装着帖子），
- *       必须允许继续下钻才能找到里面的广告 item。 */
+/* 【反向保护 v2】以 card_type 区分帖子与广告，不再用 tid/fid。
+ *
+ * 2026-12-06 修正：原实现「含 tid/fid 即视为帖子、绝不删除」是错的——
+ * 新抓包实测广告 item 也会带 tid/fid（5 条广告里 3 条带），导致整条广告被误拦、
+ * 表现为「特征命中 N 处但没定位到可删 item」。
+ *
+ * 改用 card_type 判定（5 份响应全量统计，共 257 个 item）：
+ *   广告 card_type：bear(2) / afd(2) / apiAd(1)  —— strong 特征数 6~10
+ *   帖子 card_type：normal(49) / video(8) / question(1) / commentForwardCard(3)
+ *                                                    —— strong 特征数全部为 0
+ * 两者完全分离，无重叠。
+ *
+ * 判定规则：
+ *   1) payload 内出现「帖子专属 card_type 值」→ 视为帖子，绝不整段删除；
+ *   2) 列表容器本身不含 card_type KV（它是 item 的父级），因此不受影响、仍可下钻。
+ * 注意：仍只阻止「删除本字段」，不阻止递归。 */
+var POST_CARD_TYPES = [
+  'card_type\x12\x06normal',
+  'card_type\x12\x05video',
+  'card_type\x12\x08question',
+  'card_type\x12\x13commentForwardCard'
+];
+
+/* 兼容保留：tid/fid 仅用于诊断展示，不再参与删除判定 */
 var POST_IDENTITY = ['\x0a\x03tid\x12', '\x0a\x03fid\x12'];
+
+function hasPostCardType(payload) {
+  var i;
+  for (i = 0; i < POST_CARD_TYPES.length; i++) {
+    if (indexOfAll(payload, asciiBytes(POST_CARD_TYPES[i])).length > 0) return true;
+  }
+  return false;
+}
 
 function hasPostIdentity(payload) {
   var i;
@@ -264,11 +307,28 @@ function rewriteMessage(b, base, marks, depth) {
     // 若先递归删内部子字段，item 外壳会留下，客户端仍可能渲染空白广告位。
     // 防误删整个 feed 列表由 looksLikeContainer() 结构判定负责，size 仅作绝对兜底；
     // hasPostIdentity() 则是反向保护：带 tid/fid 的一律不删。
-    if (childFields && hasStrong && distinct >= MIN_DISTINCT &&
-        payload.length >= MIN_ITEM_BYTES && payload.length <= MAX_ITEM_BYTES &&
-        !looksLikeContainer(childFields) &&
-        !hasPostIdentity(payload) &&
-        removed < MAX_REMOVE) {
+    var reject = null;
+    if (!childFields) {
+      reject = 'not-a-message';
+    } else if (!hasStrong) {
+      reject = 'no-strong-mark';
+    } else if (distinct < MIN_DISTINCT) {
+      reject = 'distinct<' + MIN_DISTINCT;
+    } else if (payload.length < MIN_ITEM_BYTES) {
+      reject = 'too-small';
+    } else if (payload.length > MAX_ITEM_BYTES) {
+      reject = 'too-large';
+    } else if (looksLikeContainer(childFields)) {
+      reject = 'looks-like-container';
+    } else if (hasPostCardType(payload)) {
+      // 反向保护：card_type 为 normal/video/question/commentForwardCard 的是真实帖子，
+      // 绝不整段删除（实测这 4 种 card_type 的 strong 特征数全部为 0）。
+      reject = 'has-post-card-type';
+    } else if (removed >= MAX_REMOVE) {
+      reject = 'max-remove-reached';
+    }
+
+    if (!reject) {
       LAST_REMOVED.push({
         offset: base + f.start, size: f.end - f.start,
         depth: depth, fn: f.fn, childCount: childFields.length,
@@ -277,6 +337,16 @@ function rewriteMessage(b, base, marks, depth) {
       removed++;
       changed = true;
       continue;  // 整段丢弃：tag + length + payload
+    }
+
+    // 记录被拦下的候选（只记最深的那些，避免刷屏）
+    if (LAST_REJECTED.length < 12) {
+      LAST_REJECTED.push({
+        offset: base + f.start, size: f.end - f.start,
+        depth: depth, fn: f.fn,
+        childCount: childFields ? childFields.length : 0,
+        distinct: distinct, hasStrong: hasStrong, reason: reject
+      });
     }
 
     // 否则尝试在子层删除，命中后重算本字段的 length 前缀
@@ -304,6 +374,7 @@ function rewriteMessage(b, base, marks, depth) {
 
 function stripAdItems(bytes) {
   LAST_REMOVED = [];
+  LAST_REJECTED = [];
   var marks = collectMarks(bytes);
   if (marks.length === 0) {
     return { changed: false, removed: 0, bytes: bytes, marks: 0, reason: 'no-marks' };
@@ -323,6 +394,22 @@ function stripAdItems(bytes) {
     changed: true, removed: r.removed, bytes: r.bytes,
     marks: marks.length, reason: 'ok'
   };
+}
+
+/* 把拒绝记录压成一行可读文本，用于手机通知（定位「命中 N 处却没删」到底卡在哪） */
+function describeRejected() {
+  if (!LAST_REJECTED || LAST_REJECTED.length === 0) return '（无候选字段被拒）';
+  var groups = {}, order = [], i;
+  for (i = 0; i < LAST_REJECTED.length; i++) {
+    var r = LAST_REJECTED[i].reason;
+    if (!groups[r]) { groups[r] = []; order.push(r); }
+    groups[r].push('fn' + LAST_REJECTED[i].fn + '/' + LAST_REJECTED[i].size + 'B');
+  }
+  var parts = [];
+  for (i = 0; i < order.length; i++) {
+    parts.push(order[i] + '×' + groups[order[i]].length + '(' + groups[order[i]].slice(0, 3).join(',') + ')');
+  }
+  return parts.join('；');
 }
 
 /* ------------------------------------------------------------------ *
@@ -413,7 +500,8 @@ function run() {
     var r = stripAdItems(bytes);
     if (!r.changed) {
       notify('贴吧去广告', '未删除（已放行）',
-        (REASON_TEXT[r.reason] || r.reason) + '｜特征命中 ' + r.marks + ' 处');
+        (REASON_TEXT[r.reason] || r.reason) + '｜特征命中 ' + r.marks + ' 处' +
+        (r.reason === 'nothing-removed' ? '｜拦截原因: ' + describeRejected() : ''));
       $done({});
       return;
     }
@@ -445,7 +533,9 @@ if (typeof module !== 'undefined' && module.exports) {
     collectMarks: collectMarks,
     asciiBytes: asciiBytes,
     AD_MARKS: AD_MARKS,
-    getLastRemoved: function () { return LAST_REMOVED; }
+    getLastRemoved: function () { return LAST_REMOVED; },
+    getLastRejected: function () { return LAST_REJECTED; },
+    describeRejected: describeRejected
   };
 } else {
   run();
