@@ -1,14 +1,7 @@
-#!name=代理豁免（百度贴吧修复 / 自定义域名走代理）
+#!name=代理豁免（自定义域名走代理）
 #!desc=必须置于 sr_reject_list.module 之上，用于覆盖 GMOogway 等模块对下列域名的 REJECT
 
 [Rule]
-DOMAIN,h2tcbox.baidu.com,DIRECT
-DOMAIN-SUFFIX,tiebac.baidu.com,DIRECT
-DOMAIN-SUFFIX,tieba.baidu.com,DIRECT
-DOMAIN-SUFFIX,t10.baidu.com,DIRECT
-DOMAIN-SUFFIX,t11.baidu.com,DIRECT
-DOMAIN-SUFFIX,t12.baidu.com,DIRECT
-
 # 自定义域名走代理（覆盖广告模块的宽泛 REJECT）
 DOMAIN-SUFFIX,www.loloimg.space,PROXY
 DOMAIN-SUFFIX,lolowu.top,PROXY
