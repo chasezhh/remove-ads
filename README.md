@@ -10,22 +10,29 @@ adblock.list            段4  AdBlock 广告规则集    35,976 条  → RULE-SE
 johnshall.list          段4b Johnshall 纯广告规则  46,528 条  → RULE-SET 引用   [外部 ②]
 module/
   bilibili.module       BiliBili 去广告    13 条 URL Rewrite + 3 个脚本          [外部脚本 ⑥]
-  app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/通用追踪         [本仓库自建]
+  app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/贴吧/通用追踪    [本仓库自建]
   douyin.module         抖音头条系广告拦截  22 条遥测与素材域名                     [本仓库自建]
   sr_proxy_exempt.module 代理豁免（自定义域名走代理，须置于 GMOogway 模块之上）      [本仓库自建]
 script/
   dyxs.js               第一会所(dyxs28.com) 网页去广告                          [本仓库自建]
   Mitaku.js             mitaku.net 网页去广告                                   [本仓库自建]
   zhihu.js              知乎 App 去广告（开屏/推荐流/回答页/悬浮框）               [本仓库自建]
+  tieba_strip_ad.js     百度贴吧推荐页去广告（删除 protobuf 响应里整条广告 item）  [本仓库自建]
 sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 ```
 
 标注 `[外部 N]` 的文件内容引用自其他项目，完整来源地址见下方「外部来源标注」；
 `[本仓库自建]` 为抓包实测或本地编写，无外部依赖。
 
-`script/` 下的脚本由主配置 `[Script]` 段通过远程 URL 引用，**无需手动添加**。
+`script/` 下的脚本由主配置 `[Script]` 段或 `module/app-ads-cn.module` 通过远程 URL 引用，**无需手动添加**。
 原先这 3 个脚本用的是 `script-path=dyxs.js` 这类相对路径，依赖设备本地文件——
 换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 GitHub 远程地址。
+
+> `tieba_strip_ad.js` 是本仓库唯一修改**响应体**的脚本：贴吧推荐页的广告卡片由服务端混在
+> `personalized` 的 protobuf 响应里下发，`[URL Rewrite]` 只能拦请求、删不掉响应里的 item
+> （会留空白占位）。该脚本按 protobuf wire format 盲解析字段树，整条删除广告 item 后
+> 自底向上重算 length 前缀，其余字段原样透传；全路径 fail-open，解析异常即原样放行。
+> 需要 Shadowrocket **2.1.90+**（`binary-body-mode` 参数）与 MITM 解密 `tiebac.baidu.com`。
 
 ## 在 Shadowrocket 中使用
 

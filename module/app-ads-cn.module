@@ -54,6 +54,10 @@ DOMAIN-SUFFIX,xdplt.com,REJECT
 DOMAIN-SUFFIX,ubixioe.com,REJECT
 DOMAIN,open.e.kuaishou.com,REJECT
 DOMAIN,gdfp.gifshow.com,REJECT
+# 百度贴吧：推荐页穿山甲（csj/bear）广告素材域（抓包确认 image_urls 与 adLog 的 ad_pic 均指向它）
+# 注意：douyinpic.com 是字节系通用图片 CDN，这里只精确拦 p3-sign 子域；
+#      若发现抖音等 App 图片异常，删掉本条即可
+DOMAIN,p3-sign.douyinpic.com,REJECT
 
 [URL Rewrite]
 # 网易云音乐：开屏/广告 API 与核心业务同域，只能按路径拦截（需 MITM 解密）
@@ -61,10 +65,29 @@ DOMAIN,gdfp.gifshow.com,REJECT
 ^https?:\/\/interface3\.music\.163\.com\/xeapi\/ad\/ - reject
 # 微博：WBox 缓存广告拉取接口，与 WBox 业务同域，按路径精确拦截
 ^https?:\/\/wbapp\.uve\.weibo\.com\/wbapplua\/wbpullad\.lua(\?|$) - reject
+# 百度贴吧：自有广告拉取接口（与业务同域 tiebac.baidu.com，只能按路径精确拦）
+^https?:\/\/tiebac\.baidu\.com\/c\/f\/ad\/getFeedAd(\?|$) - reject
+^https?:\/\/tiebac\.baidu\.com\/c\/f\/ad\/getSplashAd(\?|$) - reject
+# 百度贴吧：推荐页广告日志上报（POST，body 含 ad_bear_source=csj / ad_pic / ad_title）
+^https?:\/\/tiebac\.baidu\.com\/c\/s\/adLog(\?|$) - reject
+
+[Script]
+# 百度贴吧推荐页：广告卡片是服务端混在 personalized 的 protobuf 响应里下发的，
+# [URL Rewrite] 只能拦请求、删不掉响应里的 item（会留空白占位），必须改响应体。
+# 脚本按 protobuf wire format 盲解析字段树，定位并「整条删除」广告 item，
+# 再自底向上重算所有祖先的 length 前缀；其余字段 raw 原样透传。
+# 已验证：143665B / 50 条 feed -> 50→49 条，其余 49 条逐字节完全一致（2026-12-06 抓包）
+# 真机实测：Shadowrocket binary-body-mode=1 可正常回写二进制 body，广告整条消失。
+# 脚本全路径 fail-open：任何解析异常都 $done({}) 原样放行，不会写坏响应。
+# 需要 Shadowrocket 2.1.90+（binary-body-mode 参数）。
+# 请求预处理：去掉 Accept-Encoding，让服务端直接返回裸 protobuf（脚本内另有 gzip 兜底）
+tieba_identity = type=http-request,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/excellent\/personalized(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,timeout=10,script-update-interval=0,enable=true
+# 响应改写：binary-body-mode=1 才能拿到二进制 body；max-size=0 表示不限大小
+tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/excellent\/personalized(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=0,enable=true
 
 [MITM]
 # 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置
 # sr_cnip_ad-slim.conf 里 40+ 个解密主机（B站 / 知乎 / gdt.qq.com / 顺丰 / YouTube 等）
 # 以及其他模块（如 bilibili.module）的 hostname，导致那些 URL Rewrite 规则静默失效。
-# 加 %APPEND% 后为「追加」，只新增本模块需要的两个主机，不影响任何现有配置。
-hostname = %APPEND% interface3.music.163.com, wbapp.uve.weibo.com
+# 加 %APPEND% 后为「追加」，只新增本模块需要的主机，不影响任何现有配置。
+hostname = %APPEND% interface3.music.163.com, wbapp.uve.weibo.com, tiebac.baidu.com
