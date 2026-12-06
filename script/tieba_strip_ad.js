@@ -292,7 +292,14 @@ function isAdAggregate(payload, childFields) {
       var marksB = collectMarks(subB), strongB = 0;
       for (var q = 0; q < marksB.length; q++) if (marksB[q].strong) strongB++;
       var ratio = (childFields[i].end - childFields[i].start) / payload.length;
-      if (strongB >= 4 && ratio > 0.8) return true;
+      /* 【2026-12-06 调整】ratio 阈值 0.8 → 0.6。
+       * 实测 frs/page 新样本：广告 item 4409B，含 65 个子字段（其中 9 个 fn21、
+       * 大量 3B 占位字段），fn33 素材块 3076B 只占 69.8%，卡在 0.8 阈值外，
+       * 结果只删了 fn33、留下 1333B 广告空壳，客户端照常渲染广告位。
+       * 全量 16 份样本扫描：ratio 在 0.5~0.85 且 strong>=4 的候选仅 2 条，
+       * 全是这条真广告（18 个 strong、无帖子 card_type、无吧名），降到 0.6 不误伤。
+       * 仍保留 strong>=4 + fn30 + 无帖子/吧名三重保护。 */
+      if (strongB >= 4 && ratio > 0.6) return true;
     }
   }
 
