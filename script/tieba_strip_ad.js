@@ -4,7 +4,8 @@
  *
  * 目标响应：tiebac.baidu.com 的 /c/f/excellent/personalized（推荐页）
  *           /c/f/frs/page（进吧页/详情页）
- *           /c/f/frs/generalTabList（Tab 列表页），均为 format=protobuf
+ *           /c/f/frs/generalTabList（Tab 列表页）
+ *           /c/f/frs/threadlist（吧内帖子列表页，翻页加载），均为 format=protobuf
  * 形态：gzip 包裹的 protobuf 二进制，feed 列表里混排一条 card_type=bear 的
  *       穿山甲(csj)原生广告；广告特征以明文 JSON 字符串嵌在 length-delimited 字段里。
  *
