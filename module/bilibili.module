@@ -25,4 +25,8 @@ bilibili.live = type=http-response,pattern=^https:\/\/api\.live\.bilibili\.com\/
 bilibili.protobuf = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.(?:app\.(?:show\.v1\.Popular\/Index|dynamic\.v2\.Dynamic\/DynAll|view(?:unite)?\.v1\.View\/(?:View|ViewProgress|RelatesFeed|AIRelateAsync)|playurl\.v1\.PlayURL\/PlayView|playerunite\.v1\.Player\/PlayViewUnite)|polymer\.app\.search\.v1\.Search\/SearchAll|community\.service\.dm\.v1\.DM\/DmView|main\.community\.reply\.v1\.Reply\/MainList|pgc\.gateway\.player\.v2\.PlayURL\/PlayView)$,requires-body=1,binary-body-mode=1,max-size=-1,engine=webview,timeout=30,script-update-interval=0,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.response.js
 
 [MITM]
-hostname = app.bilibili.com,api.live.bilibili.com,api.vc.bilibili.com,api.bilibili.com,manga.bilibili.com,grpc.biliapi.net,api.biliapi.net
+# 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置
+# sr_cnip_ad-slim.conf 里 40+ 个解密主机（知乎 / gdt.qq.com / 顺丰 / YouTube / 爱奇艺 等）
+# 以及其他模块（如 app-ads-cn.module）的 hostname，导致那些 URL Rewrite 规则静默失效。
+# 加 %APPEND% 后为「追加」，只新增本模块需要的 B站主机，不影响任何现有配置。
+hostname = %APPEND% app.bilibili.com,api.live.bilibili.com,api.vc.bilibili.com,api.bilibili.com,manga.bilibili.com,grpc.biliapi.net,api.biliapi.net
