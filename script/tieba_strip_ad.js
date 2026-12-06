@@ -86,7 +86,21 @@ var BODY_AS_STRING = false;
 /* 验证期建议保持 true：每次命中 personalized 会弹一条通知，直接告诉你结果或失败原因。
  * 已验证可用（2026-12-06 真机确认可过滤广告），改成 false 关闭通知。
  * 若后续广告又出现/规则失效，临时改回 true 即可重新诊断。 */
-var DEBUG = false;
+var DEBUG = true;  // 【诊断期临时开启】定位真机"没数据"问题，完成后改回 false
+
+/* 诊断版本号：真机抓包时从 X-Tieba-Diag 响应头即可确认跑的是哪一版脚本，
+ * 不再依赖手工抄写弹窗通知。 */
+var SCRIPT_VERSION = '20261206diag1';
+
+/* 响应阶段统一出口：任何情况下都写入 X-Tieba-Diag 响应头，
+ * 用户只需抓一次 .chls 发回，即可读出脚本真实执行情况。 */
+function doneResp(opts, diag) {
+  var o = copyObj(opts || {});
+  var h = copyObj(o.headers || ($response && $response.headers) || {});
+  h['X-Tieba-Diag'] = SCRIPT_VERSION + '|' + diag;
+  o.headers = h;
+  $done(o);
+}
 
 /* ------------------------------------------------------------------ *
  * 基础字节工具（ES5 / JavaScriptCore 兼容，不用 BigInt / TextEncoder）
@@ -639,17 +653,19 @@ function run() {
       // 【诊断】请求阶段也弹通知：否则「脚本已加载但响应阶段没触发」与
       // 「脚本压根没加载 / pattern 没匹配」这两种情况都表现为「完全没通知」，无法区分。
       notify('贴吧去广告', '请求阶段已命中', '已去掉 Accept-Encoding，等待响应');
-      $done({ headers: stripAcceptEncoding($request.headers) });
+      var reqHeaders = stripAcceptEncoding($request.headers);
+      reqHeaders['X-Tieba-Req-Diag'] = SCRIPT_VERSION + '|request-hit';
+      $done({ headers: reqHeaders });
       return;
     }
 
     // ---- 响应阶段 ----
-    if (typeof $response === 'undefined' || !$response) { $done({}); return; }
+    if (typeof $response === 'undefined' || !$response) { doneResp({}, 'no-response'); return; }
 
     var bytes = toUint8Array(responseBodySlot());
     if (!bytes || bytes.length < 2) {
       notify('贴吧去广告', '未拿到响应体', '$response 里没有可用的 body 槽，或 body 过短');
-      $done({});
+      doneResp({}, 'no-body');
       return;
     }
 
@@ -668,7 +684,7 @@ function run() {
       if (!ok) {  // 解不开就放行，绝不写坏响应
         notify('贴吧去广告', 'gzip 解压失败',
           '响应仍是 gzip 但本版本没有 $utils.ungzip/inflate；请确认 http-request 预处理脚本已生效');
-        $done({});
+        doneResp({}, 'ungzip-failed');
         return;
       }
     }
@@ -678,7 +694,8 @@ function run() {
       notify('贴吧去广告', '未删除（已放行）',
         (REASON_TEXT[r.reason] || r.reason) + '｜特征命中 ' + r.marks + ' 处' +
         (r.reason === 'nothing-removed' ? '｜拦截原因: ' + describeRejected() : ''));
-      $done({});
+      doneResp({}, 'not-changed|' + r.reason + '|marks=' + r.marks +
+        (r.reason === 'nothing-removed' ? '|' + describeRejected() : ''));
       return;
     }
 
@@ -691,13 +708,16 @@ function run() {
     headers['Content-Length'] = String(r.bytes.length);
 
     var out = BODY_AS_STRING ? toBinaryString(r.bytes) : r.bytes;
+    headers['X-Tieba-Diag'] = SCRIPT_VERSION + '|removed|n=' + r.removed +
+      '|bytes=' + bytes.length + '>' + r.bytes.length + '|bodyType=' +
+      (BODY_AS_STRING ? 'string' : 'uint8');
     notify('贴吧去广告', '已删除 ' + r.removed + ' 条广告 item',
       '响应 ' + bytes.length + 'B → ' + r.bytes.length + 'B，减少 ' +
       (bytes.length - r.bytes.length) + 'B');
     $done({ headers: headers, body: out });
   } catch (e) {
     notify('贴吧去广告', '脚本异常（已放行）', String(e && e.message ? e.message : e));
-    $done({});  // fail-open
+    doneResp({}, 'exception|' + String(e && e.message ? e.message : e));  // fail-open
   }
 }
 
