@@ -251,13 +251,11 @@ function isAdAggregate(payload, childFields) {
       distinct++;
     }
   }
-  // 真广告 item 顶层必带 fn30（广告位标识）。列表容器没有它。
-  if (!seen[30]) return false;
-
   /* 形态 A：fn29+fn30 的 fn10 类广告 —— strong 分散在多个子字段，distinct 较小。
+   * 真广告 item 顶层带 fn30（广告位标识），列表容器没有它。
    * 至少 4 个子字段含 strong（实测 6~7 个，留 2 个余量），
    * 防止「fn29/fn30 壳 + 少量广告 + 大量普通内容」的混合容器被误删。 */
-  if (seen[29] && distinct <= AD_ITEM_MAX_DISTINCT_FIELDS) {
+  if (seen[29] && seen[30] && distinct <= AD_ITEM_MAX_DISTINCT_FIELDS) {
     var strongChildren = 0;
     for (i = 0; i < childFields.length; i++) {
       var subA = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
@@ -273,12 +271,33 @@ function isAdAggregate(payload, childFields) {
    *   且整体无帖子 card_type、无吧名。正常帖子 item 绝无此结构。
    * 不删它就会只删内部 fn33、留下 3KB 的广告 item 空壳，客户端照样渲染广告位。
    * 全量扫描 1340 个 item，此判据仅命中 3 条，全部是真广告。 */
-  for (i = 0; i < childFields.length; i++) {
-    var subB = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
-    var marksB = collectMarks(subB), strongB = 0;
-    for (var q = 0; q < marksB.length; q++) if (marksB[q].strong) strongB++;
-    var ratio = (childFields[i].end - childFields[i].start) / payload.length;
-    if (strongB >= 4 && ratio > 0.8) return true;
+  if (seen[30]) {
+    for (i = 0; i < childFields.length; i++) {
+      var subB = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
+      var marksB = collectMarks(subB), strongB = 0;
+      for (var q = 0; q < marksB.length; q++) if (marksB[q].strong) strongB++;
+      var ratio = (childFields[i].end - childFields[i].start) / payload.length;
+      if (strongB >= 4 && ratio > 0.8) return true;
+    }
+  }
+
+  /* 【2026-12-06 新增】形态 C：多条广告打包的聚合 item（fn1 重复壳）。
+   * 实测吧内页 frsCollections 的 #60：345KB，顶层 5 个 fn1、每个 53~79KB 各自是一条
+   * 完整广告（内部 fn29+fn30 + fn36 素材），彼此字段号完全相同 → 触发 looksLikeContainer。
+   * 判据：顶层 2~20 个子字段、每个都含 strong、整体无帖子 card_type / 吧名。
+   * 与形态 B 互补：B 是「一个巨型子字段」，C 是「多个广告子字段」。
+   * 不整段删就只会删掉 5 个 fn1、留下 4B 的空壳 item，广告位照样占位。
+   * 全量扫描 1467 个 item，此判据仅命中 6 条，逐条核实全部是真广告。 */
+  if (childFields.length >= 2 && childFields.length <= 20) {
+    var allStrong = true;
+    for (i = 0; i < childFields.length; i++) {
+      var subC = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
+      if (!collectMarks(subC).some(function (m) { return m.strong; })) {
+        allStrong = false;
+        break;
+      }
+    }
+    if (allStrong) return true;
   }
   return false;
 }
