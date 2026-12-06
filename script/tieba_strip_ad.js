@@ -27,19 +27,31 @@ var AD_MARKS = [
   { key: 'ad_click',     strong: true,  s: 'ad_click_type' },
   { key: 'ad_feedback',  strong: true,  s: 'ad_feedback_type' },
   { key: 'ad_bear',      strong: true,  s: 'ad_bear_source' },
+  // 广点通（GDT）投放的广告：点击跳转与广告落地 scheme，正常帖子不会出现
+  // 2026-12-06 新增：小红书等 GDT 广告的 source 字段为空，只靠上面 6 个特征会漏判
+  { key: 'gdt_click',    strong: true,  s: 'c.gdt.qq.com/gdt_click.fcg' },
+  { key: 'vendor_ad',    strong: true,  s: 'tieba://vendor/ad/max' },
   // weak：辅助交叉验证，单独出现不作为删除依据
   { key: 'bear',         strong: false, s: 'bear' },
   { key: 'ad_title',     strong: false, s: 'ad_title' },
   { key: 'ad_id',        strong: false, s: '"ad_id"' },
   { key: 'p3sign',       strong: false, s: 'p3-sign.douyinpic.com' },
-  { key: 'extra_param',  strong: false, s: 'extra_param' }
+  { key: 'extra_param',  strong: false, s: 'extra_param' },
+  { key: 'brand_name',   strong: false, s: '"brand_name"' },
+  { key: 'play_cmd',     strong: false, s: 'play_cmd_scheme' }
 ];
 
 var MIN_ITEM_BYTES = 100;      // 广告 item 至少这么大
-var MAX_ITEM_BYTES = 20000;    // 超过则视为列表容器，绝不删除（防止把整个推荐页删空）
-var MAX_REMOVE     = 5;        // 单次最多删几条，异常即整体放弃
+/* 2026-12-06 调整：原 20000 会漏掉广点通大卡片（实测小红书广告 item 达 54078B，
+ * 卡在阈值上删不掉，反而递归进去只删了内部 1218B 的日志子字段，外壳留下 → 广告照常显示）。
+ * 现放宽到 500000，真正的「防误删整个列表」改由下面的 looksLikeContainer() 结构判定负责。 */
+var MAX_ITEM_BYTES = 500000;   // 绝对上限兜底，防止异常巨型字段
+var MAX_REMOVE     = 10;       // 单次最多删几条，异常即整体放弃
 var MIN_DISTINCT   = 2;        // 至少命中 2 个不同特征
 var MAX_DEPTH      = 8;        // 递归深度上限
+/* 容器判定：子字段数达到该值且存在重复字段号，视为「列表容器」，绝不整段删除。
+ * 实测：列表容器 52 个子字段（含 12×fn2 / 13×fn7 / 10×fn40），广告 item 只有 2 个子字段。 */
+var CONTAINER_MIN_CHILDREN = 4;
 
 /* 诊断记录：本次实际删除了哪些字段（供本地测试 / 手机端日志排查） */
 var LAST_REMOVED   = [];
@@ -182,6 +194,21 @@ function collectMarks(b) {
 /* ------------------------------------------------------------------ *
  * 核心：递归改写
  * ------------------------------------------------------------------ */
+/* 列表容器判定：payload 能解析成 message、子字段数 >= CONTAINER_MIN_CHILDREN
+ * 且存在重复字段号（repeated item 的典型特征）→ 视为容器，绝不整段删除。
+ * 这是替代原「靠 size 上限防误删」的结构化保护：广告 item 通常只有 1~3 个子字段，
+ * 而 feed 列表容器有几十个且字段号重复。 */
+function looksLikeContainer(childFields) {
+  if (!childFields || childFields.length < CONTAINER_MIN_CHILDREN) return false;
+  var seen = {}, i;
+  for (i = 0; i < childFields.length; i++) {
+    var fn = childFields[i].fn;
+    if (seen[fn]) return true;
+    seen[fn] = 1;
+  }
+  return false;
+}
+
 function rewriteMessage(b, base, marks, depth) {
   var fields = parseFields(b, 0, b.length);
   if (!fields) return { changed: false, removed: 0, bytes: b };
@@ -214,9 +241,10 @@ function rewriteMessage(b, base, marks, depth) {
 
     // 【顺序很重要】先判断本字段自身是否就是那条广告 item。
     // 若先递归删内部子字段，item 外壳会留下，客户端仍可能渲染空白广告位。
-    // 大小上限 MAX_ITEM_BYTES 保证不会误删整个 feed 列表容器。
+    // 防误删整个 feed 列表由 looksLikeContainer() 结构判定负责，size 仅作绝对兜底。
     if (childFields && hasStrong && distinct >= MIN_DISTINCT &&
         payload.length >= MIN_ITEM_BYTES && payload.length <= MAX_ITEM_BYTES &&
+        !looksLikeContainer(childFields) &&
         removed < MAX_REMOVE) {
       LAST_REMOVED.push({
         offset: base + f.start, size: f.end - f.start,
