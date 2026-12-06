@@ -1,5 +1,5 @@
 #!name=国内 App 广告拦截
-#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 腾讯广点通 / 知乎 / 网易云音乐 / 网页推广弹窗 / 通用广告拦截（抓包确认）
+#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 百度贴吧 / 腾讯广点通 / 知乎 / 网易云音乐 / 网页推广弹窗 / 通用广告拦截（抓包确认）
 
 [Rule]
 DOMAIN,dynamicad.kfc.com.cn,REJECT
@@ -41,6 +41,8 @@ DOMAIN-SUFFIX,games798.com,REJECT
 DOMAIN-SUFFIX,i08.top,REJECT
 DOMAIN-SUFFIX,alimove.com,REJECT
 DOMAIN-SUFFIX,bestip.net,REJECT
+# 百度贴吧：广告 CAID 归因上报 /ztbox（响应仅 error=0，不返回页面内容；用户实测拦截不影响使用）
+DOMAIN,h2tcbox.baidu.com,REJECT
 
 [URL Rewrite]
 # 网易云音乐：开屏/广告 API 与核心业务同域，只能按路径拦截（需 MITM 解密）
