@@ -716,11 +716,23 @@ function run() {
     }
 
     var headers = copyObj($response.headers || {}), k;
+    var origCE = '(none)', origCL = '(none)';
     for (k in headers) {
       if (!Object.prototype.hasOwnProperty.call(headers, k)) continue;
       var lk = k.toLowerCase();
-      if (lk === 'content-encoding' || lk === 'content-length' || lk === 'transfer-encoding') delete headers[k];
+      if (lk === 'content-encoding') { origCE = String(headers[k]); delete headers[k]; }
+      else if (lk === 'content-length') { origCL = String(headers[k]); delete headers[k]; }
+      else if (lk === 'transfer-encoding') delete headers[k];
     }
+
+    /* 【2026-12-06 关键修复】参照成熟二进制改写方案（ios-location-spoofer）：
+     * 1) 剥离 Content-Length / Content-Encoding / Transfer-Encoding（上面已做），
+     *    避免客户端按旧的压缩长度分帧、或对已是明文 protobuf 的字节重复解压；
+     * 2) 重新标记 Content-Type: application/octet-stream —— 若沿用贴吧原响应头
+     *    （可能是 application/json 等），客户端会按错误类型解析 → 整页空白；
+     * 3) 重新写入与改写后 body 精确匹配的 Content-Length（引擎不一定自动重算）。
+     * 这三点缺一不可，是真机「删 1 条(2%) 却整页空白」的最可能根因。 */
+    headers['Content-Type'] = 'application/octet-stream';
     headers['Content-Length'] = String(r.bytes.length);
 
     /* 回写同类型：BODY_AS_STRING 作为强制开关保留（'auto'=跟随输入类型） */
@@ -729,11 +741,13 @@ function run() {
     headers['X-Tieba-Diag'] = SCRIPT_VERSION + '|removed|n=' + r.removed +
       '|bytes=' + bytes.length + '>' + r.bytes.length +
       '|in=' + (incomingIsString ? 'string' : 'uint8') +
-      '|out=' + (writeAsString ? 'string' : 'uint8');
+      '|out=' + (writeAsString ? 'string' : 'uint8') +
+      '|CE=' + origCE + '|CL=' + origCL;
     notify('贴吧去广告', '已删除 ' + r.removed + ' 条广告 item',
       '响应 ' + bytes.length + 'B → ' + r.bytes.length + 'B，减少 ' +
       (bytes.length - r.bytes.length) + 'B｜body ' +
-      (incomingIsString ? 'string' : 'uint8') + '→' + (writeAsString ? 'string' : 'uint8'));
+      (incomingIsString ? 'string' : 'uint8') + '→' + (writeAsString ? 'string' : 'uint8') +
+      '｜原编码 ' + origCE);
     $done({ headers: headers, body: out });
   } catch (e) {
     notify('贴吧去广告', '脚本异常（已放行）', String(e && e.message ? e.message : e));
