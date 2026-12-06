@@ -1,5 +1,5 @@
 #!name=国内 App 广告拦截
-#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 腾讯广点通 / 知乎 / 网易云音乐 / 通用广告拦截（抓包确认）
+#!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 腾讯广点通 / 知乎 / 网易云音乐 / 网页推广弹窗 / 通用广告拦截（抓包确认）
 
 [Rule]
 DOMAIN,dynamicad.kfc.com.cn,REJECT
@@ -23,6 +23,24 @@ DOMAIN,adimg.uve.weibo.com,REJECT
 DOMAIN,bootpreload.uve.weibo.com,REJECT
 DOMAIN,adstrategy.biz.weibo.com,REJECT
 DOMAIN,nb-ssp.oss-cn-beijing.aliyuncs.com,REJECT
+# 浏览器网页推广链路（Charles 抓包确认，2026-12-06）：弹窗注入脚本 / 跳转上报
+DOMAIN-SUFFIX,file0.to,REJECT
+DOMAIN-SUFFIX,file0.top,REJECT
+DOMAIN,d.douytmvbf.site,REJECT
+# 推广落地页与伪装成 .js 的图片素材域
+DOMAIN-SUFFIX,cesriu.cn,REJECT
+DOMAIN-SUFFIX,xn--chqe30bm54bfuel50f.com,REJECT
+DOMAIN-SUFFIX,c4jsrnirobpg.vip,REJECT
+# 推广页统计追踪
+DOMAIN,0610gc.ek0amrr.com,REJECT
+DOMAIN,66431g.82gd88v.com,REJECT
+DOMAIN,66431gc.qiq15od.com,REJECT
+# 落地页目标，防二次跳转
+DOMAIN-SUFFIX,hongjiji.com,REJECT
+DOMAIN-SUFFIX,games798.com,REJECT
+DOMAIN-SUFFIX,i08.top,REJECT
+DOMAIN-SUFFIX,alimove.com,REJECT
+DOMAIN-SUFFIX,bestip.net,REJECT
 
 [URL Rewrite]
 # 网易云音乐：开屏/广告 API 与核心业务同域，只能按路径拦截（需 MITM 解密）
