@@ -31,6 +31,12 @@ var AD_MARKS = [
   // 2026-12-06 新增：小红书等 GDT 广告的 source 字段为空，只靠上面 6 个特征会漏判
   { key: 'gdt_click',    strong: true,  s: 'c.gdt.qq.com/gdt_click.fcg' },
   { key: 'vendor_ad',    strong: true,  s: 'tieba://vendor/ad/max' },
+  // 卡片类型键值对（protobuf KV：\x0a<len>"card_type"\x12<len>"bear"）
+  // 2026-12-06 新增：两份抓包的广告 item 均命中，正常帖子 0 命中（帖子只有 normal / video），
+  // 比 scheme 类特征更稳——广告平台换跳转字段时卡片类型通常不变。
+  { key: 'card_bear',    strong: true,  s: 'card_type\x12\x04bear' },
+  { key: 'biz_bear',     strong: true,  s: 'business_type\x12\x04bear' },
+  { key: 'card_afd',     strong: true,  s: 'card_type\x12\x03afd' },
   // weak：辅助交叉验证，单独出现不作为删除依据
   { key: 'bear',         strong: false, s: 'bear' },
   { key: 'ad_title',     strong: false, s: 'ad_title' },
@@ -209,6 +215,21 @@ function looksLikeContainer(childFields) {
   return false;
 }
 
+/* 【反向保护】正常帖子必带 tid / fid 键值对（protobuf KV：\x0a\x03"tid"\x12<len>...），
+ * 广告 item 不带（实测 12/12 帖子有 tid+fid，两份抓包的广告均无）。
+ * 命中即视为「具备帖子身份」：绝不整段删除，把误删正常帖子的风险降到零。
+ * 注意：只阻止「删除本字段」，不阻止递归——列表容器本身含 tid（因为装着帖子），
+ *       必须允许继续下钻才能找到里面的广告 item。 */
+var POST_IDENTITY = ['\x0a\x03tid\x12', '\x0a\x03fid\x12'];
+
+function hasPostIdentity(payload) {
+  var i;
+  for (i = 0; i < POST_IDENTITY.length; i++) {
+    if (indexOfAll(payload, asciiBytes(POST_IDENTITY[i])).length > 0) return true;
+  }
+  return false;
+}
+
 function rewriteMessage(b, base, marks, depth) {
   var fields = parseFields(b, 0, b.length);
   if (!fields) return { changed: false, removed: 0, bytes: b };
@@ -241,10 +262,12 @@ function rewriteMessage(b, base, marks, depth) {
 
     // 【顺序很重要】先判断本字段自身是否就是那条广告 item。
     // 若先递归删内部子字段，item 外壳会留下，客户端仍可能渲染空白广告位。
-    // 防误删整个 feed 列表由 looksLikeContainer() 结构判定负责，size 仅作绝对兜底。
+    // 防误删整个 feed 列表由 looksLikeContainer() 结构判定负责，size 仅作绝对兜底；
+    // hasPostIdentity() 则是反向保护：带 tid/fid 的一律不删。
     if (childFields && hasStrong && distinct >= MIN_DISTINCT &&
         payload.length >= MIN_ITEM_BYTES && payload.length <= MAX_ITEM_BYTES &&
         !looksLikeContainer(childFields) &&
+        !hasPostIdentity(payload) &&
         removed < MAX_REMOVE) {
       LAST_REMOVED.push({
         offset: base + f.start, size: f.end - f.start,
