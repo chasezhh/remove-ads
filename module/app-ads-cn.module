@@ -98,6 +98,12 @@ DOMAIN,p3-sign.douyinpic.com,REJECT
 #   （共 -3073B）、广告特征 0 残留、13 条 thread_list 与 12 张 feed_list 卡片原样保留、
 #   其余 209/210 个 data 子字段逐字节一致。
 #
+# 2026-12-06 18:50 推荐页（personalized cmd=309264）修复：
+#   旧版 varint 解析上限 7 字节，而推荐流帖子条目含 8/10 字节 int64（大 tid / 负时间戳），
+#   解析抛错导致整份响应 fail-open —— 推荐页广告时好时坏、只删掉一部分。
+#   现已支持 10 字节 varint + 单条解析失败局部降级；真机抓包 12/12 份推荐页响应
+#   广告清零（data.fn9 广告位清空，12 条推荐帖子与其余字段逐字节保留）。
+#
 # 回写：只 $done({ body })（二进制），与社区成熟方案（app2smile/rules）一致，
 # 不手动改 Content-Type / Content-Length，避免客户端按错误类型解析。
 # 脚本全路径 fail-open：任何解析异常都 $done({}) 原样放行，不会写坏响应。
@@ -108,9 +114,9 @@ DOMAIN,p3-sign.douyinpic.com,REJECT
 #
 # 响应改写：binary-body-mode=1 才能拿到二进制 body；max-size=0 表示不限大小。
 # （不再挂 http-request 预处理脚本：客户端会自动解压 gzip，脚本内另有 gzip 兜底。）
-# 【强制刷新】script-path 尾部的 ?v=20261206b 是缓存击穿参数：URL 变了 Shadowrocket 才会
+# 【强制刷新】script-path 尾部的 ?v= 是缓存击穿参数：URL 变了 Shadowrocket 才会
 # 立即重新下载脚本；否则即使更新订阅，也会沿用旧缓存（通知提示关不掉就是这个原因）。
-tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js?v=20261206b,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=3600,enable=true
+tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js?v=20261206c,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=3600,enable=true
 
 [MITM]
 # 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置
