@@ -251,16 +251,36 @@ function isAdAggregate(payload, childFields) {
       distinct++;
     }
   }
-  if (!seen[29] || !seen[30]) return false;
-  if (distinct > AD_ITEM_MAX_DISTINCT_FIELDS) return false;
-  // 至少 4 个子字段含 strong（实测真广告 item 为 6~7 个，留 2 个余量），
-  // 防止「fn29/fn30 壳 + 少量广告 + 大量普通内容」的混合容器被误删
-  var strongChildren = 0;
-  for (i = 0; i < childFields.length; i++) {
-    sub = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
-    if (collectMarks(sub).some(function (m) { return m.strong; })) strongChildren++;
+  // 真广告 item 顶层必带 fn30（广告位标识）。列表容器没有它。
+  if (!seen[30]) return false;
+
+  /* 形态 A：fn29+fn30 的 fn10 类广告 —— strong 分散在多个子字段，distinct 较小。
+   * 至少 4 个子字段含 strong（实测 6~7 个，留 2 个余量），
+   * 防止「fn29/fn30 壳 + 少量广告 + 大量普通内容」的混合容器被误删。 */
+  if (seen[29] && distinct <= AD_ITEM_MAX_DISTINCT_FIELDS) {
+    var strongChildren = 0;
+    for (i = 0; i < childFields.length; i++) {
+      var subA = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
+      if (collectMarks(subA).some(function (m) { return m.strong; })) strongChildren++;
+    }
+    if (strongChildren >= 4) return true;
   }
-  return strongChildren >= 4;
+
+  /* 【2026-12-06 新增】形态 B：fn33 类聚合广告。
+   * 实测 frs/page、personalized 的聚合广告 item（fn33 高达 146~168KB）：
+   *   顶层有 56~57 个不同字段号 → 会误触发 looksLikeContainer；
+   *   但强特征全部集中在唯一一个巨型 fn33 里（14~23 个 strong，占体积 98~99%），
+   *   且整体无帖子 card_type、无吧名。正常帖子 item 绝无此结构。
+   * 不删它就会只删内部 fn33、留下 3KB 的广告 item 空壳，客户端照样渲染广告位。
+   * 全量扫描 1340 个 item，此判据仅命中 3 条，全部是真广告。 */
+  for (i = 0; i < childFields.length; i++) {
+    var subB = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
+    var marksB = collectMarks(subB), strongB = 0;
+    for (var q = 0; q < marksB.length; q++) if (marksB[q].strong) strongB++;
+    var ratio = (childFields[i].end - childFields[i].start) / payload.length;
+    if (strongB >= 4 && ratio > 0.8) return true;
+  }
+  return false;
 }
 
 /* 【反向保护 v2】以 card_type 区分帖子与广告，不再用 tid/fid。
