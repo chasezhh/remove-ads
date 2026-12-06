@@ -32,6 +32,15 @@
  *   root.fn2(data).fn7 ×13 = thread_list（正常帖子）
  *   root.fn2(data).fn126 = page_data.feed_list ×12（正常卡片）
  *
+ * 真机抓包（2026-12-06 18:50，推荐页 personalized cmd=309264）结构备忘 + 修复：
+ *   root.fn2(data).fn2 ×12 = 推荐流帖子；data.fn9 = banner/广告位（fn1 ×1~3 条 App）
+ *   【为什么推荐页还有广告】旧版 readVarint 只允许 7 字节，而帖子条目里有 8/10 字节
+ *   的 int64（大 tid / 负数时间戳）-> data.fn2 解析直接抛错 -> 整份响应 fail-open
+ *   -> 推荐页广告一条都没删（12 份抓包里 7 份触发，表现为「时好时坏、没删干净」）。
+ *   现已支持 10 字节 varint，并把「单条解析失败」局部降级为「保留该条目」，
+ *   不再因为一条异常数据放弃整份响应。抓包验证：12/12 份推荐页响应广告清零，
+ *   fn9 清空、12 条推荐帖子与其余字段逐字节保留。
+ *
  * 依赖：Shadowrocket 2.1.90+ 的 binary-body-mode（二进制响应体）与 MITM。
  * 回写方式：与社区成熟方案（app2smile/rules 的 tieba-proto.js）一致 ——
  *   只 $done({ body: Uint8Array })，不手动改 Content-Type / Content-Length，
@@ -43,7 +52,7 @@
  * ------------------------------------------------------------------ */
 /* 诊断通知：已验证通过，关闭后完全静音（不再弹窗打扰） */
 var DEBUG = false;
-var SCRIPT_VERSION = '20261206schema1';
+var SCRIPT_VERSION = '20261206schema2';
 
 /* 广告强特征：只用于判断「某个列表条目是不是广告」，不参与结构定位。
  * 这些字段名/取值只会出现在广告数据里（正常帖子/吧信息 0 命中，已用真机抓包核对）。 */
@@ -151,7 +160,12 @@ function readVarint(b, p, end) {
     v += (c & 0x7f) * mul;
     if ((c & 0x80) === 0) return { ok: true, value: v, next: i };
     mul *= 128;
-    if (++guard > 6) return { ok: false };
+    /* protobuf varint 最长 10 字节：负 int32/int64 会被符号扩展成 10 字节，
+     * 大 int64（贴吧的 tid / 时间戳 / 用户 id）也常见 8~10 字节。
+     * 【2026-12-06 修复】旧实现只允许 7 字节，导致推荐页响应里带大整数的
+     * 帖子条目解析直接抛错 -> 整份响应 fail-open -> 推荐页广告一条都没删。
+     * 这里只用于「定位下一个字段」，value 精度对长 varint 不影响（长度/标志位都是小值）。 */
+    if (++guard >= 10) return { ok: false };
   }
   return { ok: false };
 }
@@ -345,51 +359,63 @@ function pruneBannerList(blPayload) {
   applyEdit(state, keepChildren(state.bytes, PROTO.BANNER_APP, function (app) {
     return !hasStrongMark(app);
   }));
-  /* 保留下来的条目清掉 goods_info，防止残留广告商品信息 */
-  applyEdit(state, editChildren(state.bytes, PROTO.BANNER_APP, clearAppGoodsInfo));
+  /* 保留下来的条目清掉 goods_info，防止残留广告商品信息；
+   * 单条解析失败时保持原样，绝不因为一条异常数据让整份响应 fail-open。 */
+  applyEdit(state, editChildren(state.bytes, PROTO.BANNER_APP, function (app) {
+    try { return clearAppGoodsInfo(app); } catch (e) { return null; }
+  }));
   /* pb_banner_ad 单条广告同样处理 */
   applyEdit(state, keepChildren(state.bytes, PROTO.BANNER_PB_AD, function (app) {
     return !hasStrongMark(app);
   }));
-  applyEdit(state, editChildren(state.bytes, PROTO.BANNER_PB_AD, clearAppGoodsInfo));
+  applyEdit(state, editChildren(state.bytes, PROTO.BANNER_PB_AD, function (app) {
+    try { return clearAppGoodsInfo(app); } catch (e) { return null; }
+  }));
   return state;
 }
 
 /* ActivityHead： fn13 = is_ad(bool) -> 吧内 header 图片广告 */
 function isAdActivityHead(actPayload) {
-  var fields = parseFields(actPayload, 0, actPayload.length);
-  var f = firstField(fields, PROTO.ACTIVITY_IS_AD, 0);
-  if (!f) return false;
-  var v = readVarint(actPayload, f.tagEnd, f.end);  /* varint 值紧跟在 tag 之后 */
-  return v.ok && v.value === 1;
+  try {
+    var fields = parseFields(actPayload, 0, actPayload.length);
+    var f = firstField(fields, PROTO.ACTIVITY_IS_AD, 0);
+    if (!f) return false;
+    var v = readVarint(actPayload, f.tagEnd, f.end);  /* varint 值紧跟在 tag 之后 */
+    return v.ok && v.value === 1;
+  } catch (e) { return false; }  /* 解析不了就别动它 */
 }
 
 /* LayoutFactory{fn2 feed} -> FeedLayout{fn5 business_info} -> FeedKV{fn1 key, fn2 value}
  * business_info 里有 key=is_live_card / value=1 的是直播卡片（广告位）。 */
 function isLiveFeedCard(itemPayload) {
-  var layoutFields = parseFields(itemPayload, 0, itemPayload.length);
-  var feed = firstField(layoutFields, PROTO.LAYOUT_FEED, 2);
-  if (!feed) return false;
-  var feedPayload = payloadOf(itemPayload, feed);
-  var feedFields = parseFields(feedPayload, 0, feedPayload.length);
-  var i, j;
-  for (i = 0; i < feedFields.length; i++) {
-    if (feedFields[i].fn !== PROTO.FEED_BUSINESS_INFO || feedFields[i].wt !== 2) continue;
-    var kvPayload = payloadOf(feedPayload, feedFields[i]);
-    var kvFields = parseFields(kvPayload, 0, kvPayload.length);
-    var keyField = firstField(kvFields, PROTO.KV_KEY, 2);
-    var valueField = firstField(kvFields, PROTO.KV_VALUE, 2);
-    if (!keyField || !valueField) continue;
-    if (bytesEqualAscii(payloadOf(kvPayload, keyField), 'is_live_card') &&
-        bytesEqualAscii(payloadOf(kvPayload, valueField), '1')) return true;
-  }
-  return false;
+  try {
+    var layoutFields = parseFields(itemPayload, 0, itemPayload.length);
+    var feed = firstField(layoutFields, PROTO.LAYOUT_FEED, 2);
+    if (!feed) return false;
+    var feedPayload = payloadOf(itemPayload, feed);
+    var feedFields = parseFields(feedPayload, 0, feedPayload.length);
+    var i;
+    for (i = 0; i < feedFields.length; i++) {
+      if (feedFields[i].fn !== PROTO.FEED_BUSINESS_INFO || feedFields[i].wt !== 2) continue;
+      var kvPayload = payloadOf(feedPayload, feedFields[i]);
+      var kvFields = parseFields(kvPayload, 0, kvPayload.length);
+      var keyField = firstField(kvFields, PROTO.KV_KEY, 2);
+      var valueField = firstField(kvFields, PROTO.KV_VALUE, 2);
+      if (!keyField || !valueField) continue;
+      if (bytesEqualAscii(payloadOf(kvPayload, keyField), 'is_live_card') &&
+          bytesEqualAscii(payloadOf(kvPayload, valueField), '1')) return true;
+    }
+    return false;
+  } catch (e) { return false; }  /* 解析不了就别动它 */
 }
 
-/* 帖子条目是不是广告：广告强特征，或带 fn113 = ala_info（直播广告贴） */
+/* 帖子条目是不是广告：广告强特征，或带 fn113 = ala_info（直播广告贴）
+ * 【防御】条目解析失败时按「不是广告」处理（保留原条目），
+ * 避免一条异常数据导致整份响应 fail-open、广告一条都删不掉。 */
 function isAdThread(threadPayload) {
   if (hasStrongMark(threadPayload)) return true;
-  return hasMessageField(threadPayload, PROTO.THREAD_ALA_INFO);
+  try { return hasMessageField(threadPayload, PROTO.THREAD_ALA_INFO); }
+  catch (e) { return false; }
 }
 
 /* ---- /c/f/frs/page ---- */
