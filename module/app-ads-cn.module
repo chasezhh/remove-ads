@@ -43,6 +43,17 @@ DOMAIN-SUFFIX,alimove.com,REJECT
 DOMAIN-SUFFIX,bestip.net,REJECT
 # 百度贴吧：广告 CAID 归因上报 /ztbox（响应仅 error=0，不返回页面内容；用户实测拦截不影响使用）
 DOMAIN,h2tcbox.baidu.com,REJECT
+# 百度贴吧：广告上报 / 归因 / 监测与第三方广告 SDK（Charles 抓包确认，2026-12-06）
+DOMAIN,sdk.e.qq.com,REJECT
+DOMAIN,als.baidu.com,REJECT
+DOMAIN,afd.baidu.com,REJECT
+DOMAIN,afdconf.baidu.com,REJECT
+DOMAIN,sofire.baidu.com,REJECT
+DOMAIN,nadvideo2.baidu.com,REJECT
+DOMAIN-SUFFIX,xdplt.com,REJECT
+DOMAIN-SUFFIX,ubixioe.com,REJECT
+DOMAIN,open.e.kuaishou.com,REJECT
+DOMAIN,gdfp.gifshow.com,REJECT
 
 [URL Rewrite]
 # 网易云音乐：开屏/广告 API 与核心业务同域，只能按路径拦截（需 MITM 解密）
