@@ -12,7 +12,7 @@ module/
   bilibili.module       BiliBili 去广告    13 条 URL Rewrite + 3 个脚本          [外部脚本 ⑥]
   app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/通用追踪         [本仓库自建]
   douyin.module         抖音头条系广告拦截  22 条遥测与素材域名                     [本仓库自建]
-  sr_proxy_exempt.module 代理豁免（百度贴吧修复，须置于 GMOogway 模块之上）          [本仓库自建]
+  sr_proxy_exempt.module 代理豁免（自定义域名走代理，须置于 GMOogway 模块之上）      [本仓库自建]
 script/
   dyxs.js               第一会所(dyxs28.com) 网页去广告                          [本仓库自建]
   Mitaku.js             mitaku.net 网页去广告                                   [本仓库自建]
@@ -34,9 +34,9 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
    - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/bilibili.module`
    - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/app-ads-cn.module`
    - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/douyin.module`
-   - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/sr_proxy_exempt.module`（贴吧修复，**顺序见下**）
+   - `https://raw.githubusercontent.com/chasezhh/remove-ads/master/module/sr_proxy_exempt.module`（自定义域名走代理，**顺序见下**）
 3. 若你另外订阅了外部的 GMOogway `sr_reject_list.module`，务必把 `sr_proxy_exempt.module`
-   拖到它**上方**——模块规则优先于配置规则，顺序反了会导致百度贴吧首页提示「网络异常」。
+   拖到它**上方**——模块规则优先于配置规则，顺序反了会导致下列自定义域名仍被 REJECT。
    详见下方「外部来源标注 ③」。
 4. 确认 `[MITM]` 已开启并按提示安装、信任证书
 
@@ -103,8 +103,8 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 - 主地址：https://raw.githubusercontent.com/GMOogway/shadowrocket-rules/master/sr_reject_list.module
 - 备用直连：https://cdn.jsdelivr.net/gh/GMOogway/shadowrocket-rules@master/sr_reject_list.module
 - 引用位置：主配置第 849–850 行注释；由用户在 Shadowrocket「模块」页单独订阅。
-- ⚠️ 该模块会把 `h2tcbox.baidu.com` 等贴吧核心域名 REJECT，导致首页「网络异常」。
-  本仓库的 `module/sr_proxy_exempt.module` 就是为覆盖它而建，必须置于其上方。
+- ⚠️ 该模块 REJECT 范围极广，可能覆盖本仓库 `sr_proxy_exempt.module` 中的自定义域名。
+  因此 `module/sr_proxy_exempt.module` 必须置于其上方才能生效。
 
 ### ④ 广告 App 规则 → 已移除，仅留注释
 
