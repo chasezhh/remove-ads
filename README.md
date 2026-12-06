@@ -17,7 +17,7 @@ script/
   dyxs.js               第一会所(dyxs28.com) 网页去广告                          [本仓库自建]
   Mitaku.js             mitaku.net 网页去广告                                   [本仓库自建]
   zhihu.js              知乎 App 去广告（开屏/推荐流/回答页/悬浮框）               [本仓库自建]
-  tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页，删除 protobuf 响应里整条广告 item）  [本仓库自建]
+  tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页/Tab页，删除 protobuf 响应里整条广告 item）  [本仓库自建]
 sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 ```
 
@@ -29,7 +29,8 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 GitHub 远程地址。
 
 > `tieba_strip_ad.js` 是本仓库唯一修改**响应体**的脚本：贴吧广告卡片由服务端混在 protobuf
-> 响应里下发，覆盖 `personalized`（推荐页）与 `frs/page`（进吧页/详情页）两个接口；
+> 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）与
+> `frs/generalTabList`（Tab 列表页）三个接口；
 > `[URL Rewrite]` 只能拦请求、删不掉响应里的 item（会留空白占位）。
 > 该脚本按 protobuf wire format 盲解析字段树，整条删除广告 item 后
 > 自底向上重算 length 前缀，其余字段原样透传；全路径 fail-open，解析异常即原样放行。

@@ -1,9 +1,10 @@
 /*
  * tieba_strip_ad.js
- * 百度贴吧「推荐页」原生广告 item 删除脚本（Shadowrocket / Surge 通用）
+ * 百度贴吧原生广告 item 删除脚本（Shadowrocket / Surge 通用）
  *
  * 目标响应：tiebac.baidu.com 的 /c/f/excellent/personalized（推荐页）
- *           与 /c/f/frs/page（进吧页/详情页），均为 format=protobuf
+ *           /c/f/frs/page（进吧页/详情页）
+ *           /c/f/frs/generalTabList（Tab 列表页），均为 format=protobuf
  * 形态：gzip 包裹的 protobuf 二进制，feed 列表里混排一条 card_type=bear 的
  *       穿山甲(csj)原生广告；广告特征以明文 JSON 字符串嵌在 length-delimited 字段里。
  *
@@ -231,19 +232,35 @@ function looksLikeContainer(childFields) {
   return false;
 }
 
-/* 广告聚合 item 例外：一条 item 内打包 4+ 组广告时，每个子字段都含 strong 特征，
- * 会误触发 looksLikeContainer（防整页删空）。实测 649 个容器候选中仅此类命中，
- * 真列表容器必有不含广告特征的帖子子字段。
- * 判定：所有子字段都含 strong 广告特征，且整体无帖子 card_type / 吧名。 */
+/* 广告 item 例外：部分广告 item 的子字段数很多（18~30 个、字段号重复），
+ * 会误触发 looksLikeContainer（防整页删空）。
+ * 实测 13 份响应、31 个「含 strong + 无帖子 card_type + 无吧名」的容器候选中：
+ *   - 所有 29 个真广告 item 的顶层都同时含 fn29 与 fn30（广告素材容器）
+ *   - 2 个真列表容器（fn9 聚合壳 / fn2 feed 列表）都不含此组合
+ * fn29+fn30 是广告 item 内部结构特征，列表容器没有 → 用它做精确区分。
+ * 双保险：整体无帖子 card_type / 吧名，且顶层字段数不超过 AD_ITEM_MAX_FIELDS
+ * （真 feed 列表有 49~65 个不同字段号，远超此值）。 */
+var AD_ITEM_MAX_DISTINCT_FIELDS = 12;
 function isAdAggregate(payload, childFields) {
   if (!childFields || childFields.length < CONTAINER_MIN_CHILDREN) return false;
   if (hasPostCardType(payload) || hasBarName(payload)) return false;
-  var i, sub;
+  var seen = {}, distinct = 0, i;
+  for (i = 0; i < childFields.length; i++) {
+    if (!seen[childFields[i].fn]) {
+      seen[childFields[i].fn] = 1;
+      distinct++;
+    }
+  }
+  if (!seen[29] || !seen[30]) return false;
+  if (distinct > AD_ITEM_MAX_DISTINCT_FIELDS) return false;
+  // 至少 4 个子字段含 strong（实测真广告 item 为 6~7 个，留 2 个余量），
+  // 防止「fn29/fn30 壳 + 少量广告 + 大量普通内容」的混合容器被误删
+  var strongChildren = 0;
   for (i = 0; i < childFields.length; i++) {
     sub = payload.subarray(childFields[i].payloadStart, childFields[i].payloadEnd);
-    if (collectMarks(sub).filter(function (m) { return m.strong; }).length === 0) return false;
+    if (collectMarks(sub).some(function (m) { return m.strong; })) strongChildren++;
   }
-  return true;
+  return strongChildren >= 4;
 }
 
 /* 【反向保护 v2】以 card_type 区分帖子与广告，不再用 tid/fid。
