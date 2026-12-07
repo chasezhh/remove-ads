@@ -17,7 +17,7 @@ script/
   dyxs.js               第一会所(dyxs28.com) 网页去广告                          [本仓库自建]
   Mitaku.js             mitaku.net 网页去广告                                   [本仓库自建]
   zhihu.js              知乎 App 去广告（开屏/推荐流/回答页/悬浮框）               [本仓库自建]
-  tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页/Tab页/吧内列表，删除 protobuf 响应里整条广告 item）  [本仓库自建]
+  tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页/Tab页/吧内列表/帖子详情页，删除 protobuf 响应里的广告字段）  [本仓库自建]
 sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 ```
 
@@ -30,13 +30,15 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 
 > `tieba_strip_ad.js` 是本仓库唯一修改**响应体**的脚本：贴吧广告卡片由服务端混在 protobuf
 > 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）、
-> `frs/generalTabList`（Tab 列表页）与 `frs/threadlist`（吧内帖子列表页）四个接口；
+> `frs/generalTabList`（Tab 列表页）、`frs/threadlist`（吧内帖子列表页）与
+> `pb/page`（帖子详情页，2026-12-07 新增：删楼层里的「气泡广告」fn55）五个接口；
 > `[URL Rewrite]` 只能拦请求、删不掉响应里的 item（会留空白占位）。
 > 该脚本按 Tieba 的 `.proto` 字段号**精准删除广告字段**：只从重复列表里删除广告条目
-> （吧头 banner 广告位、直播/广告贴、feed_list 直播卡片等），其余字段原样透传，
-> 并自底向上重算 length 前缀；全路径 fail-open，解析异常即原样放行。
+> （吧头 banner 广告位、直播/广告贴、feed_list 直播卡片、详情页楼层气泡广告等），
+> 其余字段原样透传，并自底向上重算 length 前缀；全路径 fail-open，解析异常即原样放行。
 > **绝不删除承载页面主体的单体 message**——旧版盲扫特征曾把 `data.forum`（吧信息）当广告
-> 整条删掉，真机表现为「提示过滤成功但整页无内容」，2026-12-06 已重写修复。
+> 整条删掉，真机表现为「提示过滤成功但整页无内容」，2026-12-06 已重写修复；
+> 详情页也只删楼层的 fn55 广告块，楼层内容与用户自己的帖子气泡装扮都保留。
 > 回写只 `$done({ body })`，不改 `Content-Type` / `Content-Length`。
 > 需要 Shadowrocket **2.1.90+**（`binary-body-mode` 参数）与 MITM 解密 `tiebac.baidu.com`。
 
