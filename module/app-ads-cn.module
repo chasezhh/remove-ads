@@ -90,8 +90,9 @@ DOMAIN-SUFFIX,partner.gifshow.com,REJECT
 
 [Script]
 # 百度贴吧：广告卡片是服务端混在 protobuf 响应里下发的，覆盖推荐页（personalized）、
-# 进吧/详情页（frs/page）、Tab 列表页（frs/generalTabList）与吧内帖子列表（frs/threadlist）
-# 四个接口。注意 frs/threadlist 是吧内页翻页加载广告的接口，漏掉它淘宝双12等广告会原样显示。
+# 进吧/详情页（frs/page）、Tab 列表页（frs/generalTabList）、吧内帖子列表（frs/threadlist）、
+# 帖子详情页（pb/page）五个接口。frs/threadlist 是吧内页翻页加载广告的接口，
+# 漏掉它淘宝双12等广告会原样显示；pb/page 是 2026-12-07 新增（楼层气泡广告）。
 # [URL Rewrite] 只能拦请求、删不掉响应里的 item（会留空白占位），必须改响应体。
 #
 # 2026-12-06 重写：按 Tieba 的 .proto 字段号「精准删除广告字段」：
@@ -101,6 +102,8 @@ DOMAIN-SUFFIX,partner.gifshow.com,REJECT
 #   frs/threadlist     data.banner_list 里带广告特征的 app 条目（fn3→fn1）
 #   generalTabList     data.app_list 里带广告特征的 app 条目（fn10）
 #   personalized       data.banner_list 广告条目（fn9）、live_answer（fn17）、直播贴
+#   pb/page            楼层（fn7）里的气泡广告块 fn55（广告图 + 落地 URL + "advertisement_*"），
+#                      只删 fn55、保留楼层本身与用户自己的帖子气泡装扮（fn63/64/86/87）
 # 其余字段 raw 原样透传，只自底向上重算受影响祖先的 length 前缀。
 #
 # 【为什么重写】旧版对整棵字段树盲扫「广告特征」再整段删除，把 frs/page 的
@@ -119,6 +122,13 @@ DOMAIN-SUFFIX,partner.gifshow.com,REJECT
 #   现已支持 10 字节 varint + 单条解析失败局部降级；真机抓包 12/12 份推荐页响应
 #   广告清零（data.fn9 广告位清空，12 条推荐帖子与其余字段逐字节保留）。
 #
+# 2026-12-07 19:31 帖子详情页（pb/page cmd=309751）新增：
+#   详情页广告是挂在正常回复楼层上的「气泡广告」：楼层里的 fn55（约 290B）=
+#   2 张广告图 + 落地 URL（实测度小满 xindai.duxiaoman.com）+ "advertisement_test12"。
+#   5 份抓包共 12 个广告楼层（每份 1~4 个），正常楼层 0 命中；现在只删 fn55，
+#   楼层内容/楼中楼/吧装扮（data.fn55 主题、楼层 fn63/64/86/87 用户气泡）均原样保留。
+#   验证：5/5 份响应 ad 特征清零，15 个楼层与其余字段逐字节/结构完全一致。
+#
 # 回写：只 $done({ body })（二进制），与社区成熟方案（app2smile/rules）一致，
 # 不手动改 Content-Type / Content-Length，避免客户端按错误类型解析。
 # 脚本全路径 fail-open：任何解析异常都 $done({}) 原样放行，不会写坏响应。
@@ -131,7 +141,7 @@ DOMAIN-SUFFIX,partner.gifshow.com,REJECT
 # （不再挂 http-request 预处理脚本：客户端会自动解压 gzip，脚本内另有 gzip 兜底。）
 # 【强制刷新】script-path 尾部的 ?v= 是缓存击穿参数：URL 变了 Shadowrocket 才会
 # 立即重新下载脚本；否则即使更新订阅，也会沿用旧缓存（通知提示关不掉就是这个原因）。
-tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js?v=20261206c,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=3600,enable=true
+tieba_strip_ad = type=http-response,pattern=^https:\/\/tiebac\.baidu\.com\/c\/f\/(excellent\/personalized|frs\/page|frs\/generalTabList|frs\/threadlist|pb\/page)(\?|$),script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/tieba_strip_ad.js?v=20261207a,requires-body=1,binary-body-mode=1,max-size=0,timeout=30,script-update-interval=3600,enable=true
 
 [MITM]
 # 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置

@@ -7,6 +7,7 @@
  *   /c/f/frs/threadlist        吧内帖子列表
  *   /c/f/frs/generalTabList    Tab 列表页
  *   /c/f/excellent/personalized 推荐页
+ *   /c/f/pb/page               帖子详情页（楼层气泡广告）
  *
  * 做法（2026-12-06 重写，改为「按 .proto 字段号精准改」）：
  *   1. 只按已知的 Tieba protobuf 结构定位「广告字段」；
@@ -41,6 +42,17 @@
  *   不再因为一条异常数据放弃整份响应。抓包验证：12/12 份推荐页响应广告清零，
  *   fn9 清空、12 条推荐帖子与其余字段逐字节保留。
  *
+ * 真机抓包（2026-12-07 19:31，帖子详情页 pb/page cmd=309751）结构备忘 + 修复：
+ *   root.fn2(data)：fn1 = 帖子信息、fn3 = 举报选项、fn5 ×56 = 楼中楼、
+ *     fn7 ×15 = 楼层（正常回复，带 fid/tid/pid/card_type=floor 的 fn81 KV）、
+ *     fn55 = 吧装扮/主题、fn56/59/60 = 图标资源。
+ *   楼层间广告 = 挂在正常回复楼层上的「气泡广告」：楼层里的 fn55（约 290B）=
+ *     { 2 张广告图(tieba-ares CDN)、广告落地 URL(实测 xindai.duxiaoman.com/度小满)、
+ *       "advertisement_test12" 物料名、点击埋点 }。
+ *   5 份抓包里 12 个广告楼层全是它（每份 1~4 个），正常楼层 0 命中；
+ *   fn63/fn64/fn86/fn87 等是用户自己的「帖子气泡装扮」，广告楼层与正常楼层都可能带，
+ *   所以【只删楼层里的 fn55 广告块，不删楼层本身、也不动装扮字段】。
+ *
  * 依赖：Shadowrocket 2.1.90+ 的 binary-body-mode（二进制响应体）与 MITM。
  * 回写方式：与社区成熟方案（app2smile/rules 的 tieba-proto.js）一致 ——
  *   只 $done({ body: Uint8Array })，不手动改 Content-Type / Content-Length，
@@ -52,7 +64,7 @@
  * ------------------------------------------------------------------ */
 /* 诊断通知：已验证通过，关闭后完全静音（不再弹窗打扰） */
 var DEBUG = false;
-var SCRIPT_VERSION = '20261206schema2';
+var SCRIPT_VERSION = '20261207detail1';
 
 /* 广告强特征：只用于判断「某个列表条目是不是广告」，不参与结构定位。
  * 这些字段名/取值只会出现在广告数据里（正常帖子/吧信息 0 命中，已用真机抓包核对）。 */
@@ -105,7 +117,10 @@ var PROTO = {
   /* ThreadListDataRes */
   THREADLIST_BANNER_LIST: 3,
   /* GeneralTabListDataRes */
-  GENERALTAB_APP_LIST: 10
+  GENERALTAB_APP_LIST: 10,
+  /* PbPageDataRes（帖子详情页 cmd=302001/309751） */
+  PBPAGE_FLOOR_LIST: 7,
+  PBPAGE_AD_BUBBLE: 55
 };
 
 var MARK_REMOVE = { remove: true };
@@ -418,6 +433,22 @@ function isAdThread(threadPayload) {
   catch (e) { return false; }
 }
 
+/* 帖子详情页「楼层气泡广告」判定（pb/page 楼层里的 fn55）：
+ *   - 物料名里带 advertise（实测 "advertisement_test12"）；
+ *   - 或者带非百度系落地 URL（实测 xindai.duxiaoman.com 度小满）。
+ * 正常楼层的帖子气泡装扮（fn63/fn64/fn86/fn87）不带这两类特征，不会被误删。 */
+function isAdBubblePayload(payload) {
+  var s = toBinaryString(payload).toLowerCase();
+  if (s.indexOf('advertise') >= 0) return true;
+  var re = /https?:\/\/([^\/\s"'?#]+)/g, m, host;
+  while ((m = re.exec(s)) !== null) {
+    host = m[1];
+    if (/(^|\.)(baidu\.com|bcebos\.com|bdstatic\.com|bdimg\.com|tieba\.com)$/.test(host)) continue;
+    return true;
+  }
+  return false;
+}
+
 /* ---- /c/f/frs/page ---- */
 function editFrsPageData(dataPayload) {
   var state = { bytes: dataPayload, changed: false };
@@ -497,6 +528,20 @@ function editGeneralTabListData(dataPayload) {
   return state;
 }
 
+/* ---- /c/f/pb/page（帖子详情页）：只删楼层里的「气泡广告块」fn55，楼层本身保留 ---- */
+function editPbPageData(dataPayload) {
+  var state = { bytes: dataPayload, changed: false };
+  applyEdit(state, editChildren(state.bytes, PROTO.PBPAGE_FLOOR_LIST, function (floor) {
+    var r = mapMessage(floor, function (f, b) {
+      if (f.fn === PROTO.PBPAGE_AD_BUBBLE && f.wt === 2 &&
+          isAdBubblePayload(payloadOf(b, f))) return MARK_REMOVE;
+      return null;
+    });
+    return r.changed ? r.bytes : null;
+  }));
+  return state;
+}
+
 /* ------------------------------------------------------------------ *
  * 顶层：定位 data 字段 + 按接口分发
  * ------------------------------------------------------------------ */
@@ -505,6 +550,7 @@ function pickHandler(url) {
   if (url.indexOf('/c/f/frs/threadlist') >= 0) return editThreadListData;
   if (url.indexOf('/c/f/excellent/personalized') >= 0) return editPersonalizedData;
   if (url.indexOf('/c/f/frs/generalTabList') >= 0) return editGeneralTabListData;
+  if (url.indexOf('/c/f/pb/page') >= 0) return editPbPageData;
   return null;
 }
 
@@ -673,6 +719,8 @@ if (typeof module !== 'undefined' && module.exports) {
     isLiveFeedCard: isLiveFeedCard,
     isAdThread: isAdThread,
     isAdActivityHead: isAdActivityHead,
+    isAdBubblePayload: isAdBubblePayload,
+    editPbPageData: editPbPageData,
     AD_STRONG_MARKS: AD_STRONG_MARKS,
     PROTO: PROTO
   };
