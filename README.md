@@ -10,7 +10,7 @@ adblock.list            段4  AdBlock 广告规则集    35,976 条  → RULE-SE
 johnshall.list          段4b Johnshall 纯广告规则  46,528 条  → RULE-SET 引用   [外部 ②]
 module/
   bilibili.module       BiliBili 去广告    13 条 URL Rewrite + 3 个脚本          [外部脚本 ⑥]
-  app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/贴吧/威锋/通用追踪    [本仓库自建]
+  app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/贴吧/威锋/墨迹天气/通用追踪    [本仓库自建]
   douyin.module         抖音头条系广告拦截  22 条遥测与素材域名                     [本仓库自建]
   sr_proxy_exempt.module 代理豁免（自定义域名走代理，须置于 GMOogway 模块之上）      [本仓库自建]
 script/
