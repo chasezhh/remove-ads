@@ -90,6 +90,12 @@ DOMAIN,win.gdt.qq.com,REJECT
 #   - 穿山甲/巨量埋点（只减少上报，拦掉不影响展示）
 DOMAIN-SUFFIX,ctobsnssdk.com,REJECT
 DOMAIN-SUFFIX,oceanengine.com,REJECT
+#   - 补强：整族拦截，避免后续换子域漏网（gdt.qq.com 为腾讯广点通广告域，
+#     pangolin-sdk-toutiao.com 为穿山甲广告 SDK 域，二者均无正常业务用途）
+DOMAIN-SUFFIX,pangolin-sdk-toutiao.com,REJECT
+DOMAIN-SUFFIX,gdt.qq.com,REJECT
+#   - 墨迹自家广告素材路径（adoss = 广告 OSS；http 请求可直接拦，https 需 MITM 才生效）
+URL-REGEX,^http://cdn\.moji\.com/adoss/,REJECT
 
 [URL Rewrite]
 # 网易云音乐：开屏/广告 API 与核心业务同域，只能按路径拦截（需 MITM 解密）
