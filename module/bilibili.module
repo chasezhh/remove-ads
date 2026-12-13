@@ -1,28 +1,42 @@
 #!name=BiliBili 去广告
-#!desc=BiliBili/哔哩哔哩 去广告：13 条 URL Rewrite + 3 个脚本（Sparkle）
+#!desc=BiliBili/哔哩哔哩 去广告：3 条域名拒绝 + 14 条 URL Rewrite + 4 个脚本（热门页改用本仓库字节级脚本，128 KB → 13 KB）
 
 [Rule]
-# (no domain rules in this module)
+# 广告转化/计费上报（2026-12-13 实测：单次进入热门页 38 条 cm 请求、上行 30 KB）
+DOMAIN-SUFFIX,cm.bilibili.com,REJECT
+# 客户端埋点日志（实测 75 条，均为 /log/mobile、/log/pbmobile）
+DOMAIN-SUFFIX,data.bilibili.com,REJECT
+DOMAIN-SUFFIX,dataflow.biliapi.com,REJECT
 
 [URL Rewrite]
-^https?:\/\/api\.bilibili\.com\/pgc\/activity\/deliver\/material\/receive - reject-dict
-^https?:\/\/api\.bilibili\.com\/x\/vip\/ads\/material\/report - reject-dict
-'^https://api.bilibili.com/pgc/season/player/cards' - reject-dict
-^https?:\/\/app\.bilibili\.com\/x\/resource\/ip - reject
-'^https://app.bilibili.com/x/v2/splash/show' - reject-dict
-^https?:\/\/manga\.bilibili\.com\/twirp\/comic\.v\d\.Comic\/(Flash|ListFlash|GetActivityTab) - reject-dict
-^https?:\/\/(app\.bilibili\.com|grpc\.biliapi\.net)\/bilibili\.app\.interface\.v1\.Search\/Default - reject
-^https?:\/\/api\.live\.bilibili\.com\/xlive\/e-commerce-interface\/v\d\/ecommerce-user\/get_shopping_info\? REJECT-DICT
-^https:\/\/app\.bilibili\.com\/x\/resource\/top\/activity\? REJECT-DICT
-^https:\/\/app\.bilibili\.com\/x\/v2\/search\/square\? REJECT-DICT
-^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.interface\.v1\.Teenagers\/ModeStatus$ REJECT-DICT
-^https?:\/\/api\.(?:bilibili|biliapi)\.(?:com|net)\/pgc\/page\/bangumi\? REJECT-DICT
-^https?:\/\/api\.(?:bilibili|biliapi)\.(?:com|net)\/pgc\/page\/cinema\/tab\? REJECT-DICT
+^https?://api\.bilibili\.com/pgc/activity/deliver/material/receive _ reject-dict
+^https?://api\.bilibili\.com/x/vip/ads/material/report _ reject-dict
+^https://api\.bilibili\.com/pgc/season/player/cards _ reject-dict
+^https?://app\.bilibili\.com/x/resource/ip _ reject-dict
+^https://app\.bilibili\.com/x/v2/splash/show _ reject-dict
+^https?://manga\.bilibili\.com/twirp/comic\.v\d\.Comic/(Flash|ListFlash|GetActivityTab) _ reject-dict
+^https?://(app\.bilibili\.com|grpc\.biliapi\.net)/bilibili\.app\.interface\.v1\.Search/Default _ reject-dict
+^https?://api\.live\.bilibili\.com/xlive/e-commerce-interface/v\d/ecommerce-user/get_shopping_info _ reject-dict
+^https://app\.bilibili\.com/x/resource/top/activity _ reject-dict
+^https://app\.bilibili\.com/x/v2/search/square _ reject-dict
+^https://(grpc\.biliapi\.net|app\.bilibili\.com)/bilibili\.app\.interface\.v1\.Teenagers/ModeStatus$ _ reject-dict
+^https?://api\.(bilibili|biliapi)\.(com|net)/pgc/page/bangumi _ reject-dict
+^https?://api\.(bilibili|biliapi)\.(com|net)/pgc/page/cinema/tab _ reject-dict
+# 前端埋点上报，与 api.bilibili.com 同域，只能按路径拒
+^https?://api\.bilibili\.com/open/monitor/report _ reject-dict
 
 [Script]
-bilibili.json = type=http-response,pattern=^https:\/\/app\.bilibili\.com\/x\/(?:v2\/(?:splash\/(?:list|show|event\/list2)|feed\/index(?:\/story)?|account\/(?:mine(?:\/ipad)?|myinfo))|resource\/show\/tab(?:\/v2)?)\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=0,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
-bilibili.live = type=http-response,pattern=^https:\/\/api\.live\.bilibili\.com\/xlive\/(?:app-interface\/v2\/index\/feed|app-room\/v1\/index\/getInfoBy(?:Room|User))\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=0,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
-bilibili.protobuf = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.(?:app\.(?:show\.v1\.Popular\/Index|dynamic\.v2\.Dynamic\/DynAll|view(?:unite)?\.v1\.View\/(?:View|ViewProgress|RelatesFeed|AIRelateAsync)|playurl\.v1\.PlayURL\/PlayView|playerunite\.v1\.Player\/PlayViewUnite)|polymer\.app\.search\.v1\.Search\/SearchAll|community\.service\.dm\.v1\.DM\/DmView|main\.community\.reply\.v1\.Reply\/MainList|pgc\.gateway\.player\.v2\.PlayURL\/PlayView)$,requires-body=1,binary-body-mode=1,max-size=-1,engine=webview,timeout=30,script-update-interval=0,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.response.js
+# 热门页：本仓库字节级脚本，只按 protobuf 字段号删推广 item，不做全量解码
+# 请求阶段只记时间戳，响应阶段算「网络 + 脚本」耗时并用系统通知弹出
+bilibili.popular.req = type=http-request,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.show\.v1\.Popular\/Index$,script-path=http://192.168.1.95:8081/bilibili_popular_slim.js,script-update-interval=86400,enable=true
+
+bilibili.popular = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.show\.v1\.Popular\/Index$,requires-body=1,binary-body-mode=1,max-size=0,timeout=10,script-update-interval=86400,enable=true,script-path=http://192.168.1.95:8081/bilibili_popular_slim.js
+
+bilibili.json = type=http-response,pattern=^https:\/\/app\.bilibili\.com\/x\/(?:v2\/(?:splash\/(?:list|show|event\/list2)|feed\/index(?:\/story)?|account\/(?:mine(?:\/ipad)?|myinfo))|resource\/show\/tab(?:\/v2)?)\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
+bilibili.live = type=http-response,pattern=^https:\/\/api\.live\.bilibili\.com\/xlive\/(?:app-interface\/v2\/index\/feed|app-room\/v1\/index\/getInfoBy(?:Room|User))\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
+
+# 其余 protobuf 接口仍用上游脚本；Popular/Index 已摘出交给 bilibili.popular
+bilibili.protobuf = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.(?:app\.(?:dynamic\.v2\.Dynamic\/DynAll|view(?:unite)?\.v1\.View\/(?:View|ViewProgress|RelatesFeed|AIRelateAsync)|playurl\.v1\.PlayURL\/PlayView|playerunite\.v1\.Player\/PlayViewUnite)|polymer\.app\.search\.v1\.Search\/SearchAll|community\.service\.dm\.v1\.DM\/DmView|main\.community\.reply\.v1\.Reply\/MainList|pgc\.gateway\.player\.v2\.PlayURL\/PlayView)$,requires-body=1,binary-body-mode=1,max-size=-1,engine=webview,timeout=30,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.response.js
 
 [MITM]
 # 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置

@@ -9,7 +9,7 @@ Shadowrocket 去广告规则仓库。把主配置里的巨型上游广告规则�
 adblock.list            段4  AdBlock 广告规则集    35,976 条  → RULE-SET 引用   [外部 ①]
 johnshall.list          段4b Johnshall 纯广告规则  46,528 条  → RULE-SET 引用   [外部 ②]
 module/
-  bilibili.module       BiliBili 去广告    13 条 URL Rewrite + 3 个脚本          [外部脚本 ⑥]
+  bilibili.module       BiliBili 去广告    3 条域名拒绝 + 14 条 URL Rewrite + 4 个脚本（热门页脚本本仓库自建）  [外部脚本 ⑥]
   app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/贴吧/威锋/墨迹天气/通用追踪    [本仓库自建]
   douyin.module         抖音头条系广告拦截  22 条遥测与素材域名                     [本仓库自建]
   sr_proxy_exempt.module 代理豁免（自定义域名走代理，须置于 GMOogway 模块之上）      [本仓库自建]
@@ -19,6 +19,7 @@ script/
   zhihu.js              知乎 App 去广告（开屏/推荐流/回答页/悬浮框）               [本仓库自建]
   tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页/Tab页/吧内列表/帖子详情页，删除 protobuf 响应里的广告字段）  [本仓库自建]
   kfc_strip_ad.js       肯德基去广告（开屏/附近门店/弹窗广告，JSON 响应字段清理，保留首页配置）  [本仓库自建]
+  bilibili_popular_slim.js  B站热门页去广告（gRPC protobuf 按字段号删推广 item，不做全量解码）  [本仓库自建]
 sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 ```
 
@@ -29,7 +30,7 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 原先这 3 个脚本用的是 `script-path=dyxs.js` 这类相对路径，依赖设备本地文件——
 换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 GitHub 远程地址。
 
-> `tieba_strip_ad.js` 与 `kfc_strip_ad.js` 是本仓库修改**响应体**的脚本。
+> `tieba_strip_ad.js`、`kfc_strip_ad.js`、`bilibili_popular_slim.js` 是本仓库修改**响应体**的脚本。
 >
 > **贴吧**：广告卡片由服务端混在 protobuf 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）、
 > `frs/generalTabList`（Tab 列表页）、`frs/threadlist`（吧内帖子列表页）与
@@ -155,6 +156,32 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 - 引用位置：`module/bilibili.module` 第 23–25 行。
 - 背景：原 BiliBili 规则引用的 `ddgksf2013/Scripts/bilibili_json.js` 与
   `BiliUniverse/ADBlock/js/*` 均已失效（404），故改用 Sparkle。
+
+#### ⑥-1 热门页脚本改由本仓库维护 → `script/bilibili_popular_slim.js`
+
+上游 `bilibili.protobuf.response.js` 会把整个 `PopularReply` 反序列化成 JS 对象
+（70+ 消息类型），过滤后再全量序列化。2026-12-13 mitmproxy 实测（Shadowrocket 以 VPN 转发，
+否则 App 自研网络栈会绕过系统 HTTP 代理，抓不到 `grpc.biliapi.net`）：
+
+| 项目 | 上游脚本 | 本仓库脚本 |
+|---|---|---|
+| 脚本体积 | 128 KB | 13 KB |
+| 单次耗时（Node/V8，233 KB 包） | 5.94 ms | 2.00 ms（`$utils.ungzip`）/ 9.85 ms（纯 JS 解压） |
+| 输出条数 | 11 → 9 | 11 → 9（逐条语义一致） |
+| 字节序 | protobuf-js 重排 | 保留原始顺序 |
+
+抓包确认的线上结构：
+
+- 响应外层 5 字节帧：`flag(1) + 长度(uint32 BE) + payload`，`flag=1` 表示 payload 是 gzip；
+  实测 `Popular/Index` 帧长 30,868 B，解压后 233,142 B
+- `PopularReply { 1: repeated app.card.v1.Card }`，实测一页 11 条
+- `Card` 的 oneof item：`10=rcmd_one_item`、`11=small_cover_v5_ad`、`12=topic_list` 为推广位；
+  `1=small_cover_v5` 需再看 `SmallCoverV5.base` 的 `14=from_type`（非 `recommend` 丢弃）与 `12=ad_info`（非空丢弃）
+- 实测 11 条中有 1 条 `rcmd_one_item` + 1 条 `from_type=operation` 被移除，其余 9 条保留
+
+已知代价（上游脚本同样存在）：改写过 protobuf 的接口输出统一为 `flag=0` 明文，
+热门页一页由 30 KB 变 224 KB，`PlayViewUnite` 4.5 倍、`MainList` 4.8 倍。
+要压回去必须在 JSC 内实现 deflate，暂未做；这也是后续继续优化的方向。
 
 ### ⑦ 网页优化脚本 → 主配置 `[Script]` 远程引用
 
