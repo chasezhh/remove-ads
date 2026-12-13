@@ -18,6 +18,7 @@ script/
   Mitaku.js             mitaku.net 网页去广告                                   [本仓库自建]
   zhihu.js              知乎 App 去广告（开屏/推荐流/回答页/悬浮框）               [本仓库自建]
   tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页/Tab页/吧内列表/帖子详情页，删除 protobuf 响应里的广告字段）  [本仓库自建]
+  kfc_strip_ad.js       肯德基去广告（开屏/附近门店/弹窗广告，JSON 响应字段清理，保留首页配置）  [本仓库自建]
 sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 ```
 
@@ -28,8 +29,9 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 原先这 3 个脚本用的是 `script-path=dyxs.js` 这类相对路径，依赖设备本地文件——
 换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 GitHub 远程地址。
 
-> `tieba_strip_ad.js` 是本仓库唯一修改**响应体**的脚本：贴吧广告卡片由服务端混在 protobuf
-> 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）、
+> `tieba_strip_ad.js` 与 `kfc_strip_ad.js` 是本仓库修改**响应体**的脚本。
+>
+> **贴吧**：广告卡片由服务端混在 protobuf 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）、
 > `frs/generalTabList`（Tab 列表页）、`frs/threadlist`（吧内帖子列表页）与
 > `pb/page`（帖子详情页，2026-12-07 新增：删楼层里的「气泡广告」fn55）五个接口；
 > `[URL Rewrite]` 只能拦请求、删不掉响应里的 item（会留空白占位）。
@@ -41,6 +43,11 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 > 详情页也只删楼层的 fn55 广告块，楼层内容与用户自己的帖子气泡装扮都保留。
 > 回写只 `$done({ body })`，不改 `Content-Type` / `Content-Length`。
 > 需要 Shadowrocket **2.1.90+**（`binary-body-mode` 参数）与 MITM 解密 `tiebac.baidu.com`。
+>
+> **肯德基**：`dynamicad.kfc.com.cn` 是首页动态组件配置 API（开屏广告 + 首页 tab/推荐/feed 配置混在同一 JSON），
+> 不能用域名规则整域拦（会首页无法刷新）。`kfc_strip_ad.js` 只清广告字段：
+> `bootStrap.body.bootStrapAd`（开屏）、`nearbyStoreAds.body.adList`（附近门店）、`newpop` 的弹窗列表，
+> 其余字段原样返回；fail-open。需要 MITM 解密 `dynamicad.kfc.com.cn`（Charles 抓包已验证无证书固定）。
 
 ## 在 Shadowrocket 中使用
 
