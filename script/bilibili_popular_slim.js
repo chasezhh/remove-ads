@@ -36,6 +36,8 @@ var NOTIFY = false;         // 默认关闭系统通知；调试时改 true，�
 var NOTIFY_GAP = 3000;      // 两条通知的最小间隔(ms)，避免连续翻页刷屏
 var TS_KEY = 'bili_popular_t0';
 var NT_KEY = 'bili_popular_last_notify';
+var LAST_KEY = 'bili_popular_last_req';   // 上一个「正式」接口请求的时间
+var LAST_P_KEY = 'bili_popular_last_path'; // 上一个「正式」接口请求的路径
 
 function notify(subtitle, body) {
   if (!NOTIFY) return;
@@ -352,8 +354,9 @@ function log() {
     return gunzip(u8);
   }
 
-  function fmt(netMs, scriptMs, inLen, outLen, dropped) {
-    var a = netMs >= 0 ? ('网络 ' + netMs + 'ms') : '网络 ?';
+  function fmt(netMs, scriptMs, inLen, outLen, dropped, gapMs, lastPath) {
+    var a = (gapMs >= 0 ? ('距上个请求 ' + gapMs + 'ms' + (lastPath ? '(' + lastPath + ')' : '') + ' · ') : '') +
+            (netMs >= 0 ? ('网络 ' + netMs + 'ms') : '网络 ?');
     return a + ' · 脚本 ' + scriptMs + 'ms · ' + kb(inLen) + ' → ' + kb(outLen) +
            (dropped ? (' · 删 ' + dropped + ' 条') : '');
   }
@@ -361,7 +364,16 @@ function log() {
   function run() {
     // ---- 请求阶段（type=http-request）：只记时间戳，然后原样放行 ----
     if (typeof $response === 'undefined' || !$response) {
-      try { $persistentStore.write(String(Date.now()), TS_KEY); } catch (e) {}
+      try {
+        var u = ($request && $request.url) ? $request.url : '';
+        var now0 = Date.now();
+        if (/Popular\/Index/.test(u)) {
+          $persistentStore.write(String(now0), TS_KEY);
+        } else if (!/\/log\/(mobile|pbmobile)|cm\.bilibili\.com|dataflow\.|open\/monitor/.test(u)) {
+          $persistentStore.write(String(now0), LAST_KEY);   // 只记正式接口，心跳不算
+          $persistentStore.write(u.replace(/^https?:\/\/[^/]+/, '').slice(0, 46), LAST_P_KEY);
+        }
+      } catch (e) {}
       $done({});
       return;
     }
@@ -370,13 +382,21 @@ function log() {
     var reqAt = 0;
     try { reqAt = parseInt($persistentStore.read(TS_KEY) || '0', 10) || 0; } catch (e) {}
     var netMs = (reqAt && t0 > reqAt && t0 - reqAt < 60000) ? (t0 - reqAt) : -1;
+    var gapMs = -1, lastPath = '';
+    try {
+      var lastAt = parseInt($persistentStore.read(LAST_KEY) || '0', 10) || 0;
+      if (reqAt && lastAt && reqAt > lastAt) {
+        gapMs = reqAt - lastAt;
+        lastPath = ($persistentStore.read(LAST_P_KEY) || '') + '';
+      }
+    } catch (e) {}
 
     var inLen = 0;
     try { inLen = $response.body ? $response.body.length : 0; } catch (e) {}
 
     var u8 = toBytes(typeof $response !== 'undefined' ? $response.body : null);
     if (!u8 || u8.length < 6 || u8.length > MAX_PAYLOAD) {
-      notify('跳过：包体异常', fmt(netMs, Date.now() - t0, inLen, 0, 0));
+      notify('跳过：包体异常', fmt(netMs, Date.now() - t0, inLen, 0, 0, gapMs, lastPath));
       $done({}); return;
     }
 
@@ -389,7 +409,7 @@ function log() {
     try {
       payload = flag === 0 ? u8.subarray(5, bodyEnd) : decompress(u8.subarray(5, bodyEnd));
     } catch (e) {
-      notify('跳过：解压失败', fmt(netMs, Date.now() - t0, inLen, 0, 0));
+      notify('跳过：解压失败', fmt(netMs, Date.now() - t0, inLen, 0, 0, gapMs, lastPath));
       $done({}); return;                    // 解压失败 -> 原样放行
     }
     if (!payload || payload.length > MAX_PAYLOAD) { $done({}); return; }
@@ -397,7 +417,7 @@ function log() {
     var res;
     try { res = filterReply(payload); } catch (e) { $done({}); return; }
     if (!res || res.dropped === 0) {
-      notify('无广告可删', fmt(netMs, Date.now() - t0, inLen, inLen, 0));
+      notify('无广告可删', fmt(netMs, Date.now() - t0, inLen, inLen, 0, gapMs, lastPath));
       $done({}); return;                    // 没广告可删 -> 原样放行
     }
 
@@ -411,7 +431,7 @@ function log() {
     framed.set(out, 5);
 
     $response.body = framed;
-    notify('Popular/Index', fmt(netMs, Date.now() - t0, inLen, framed.length, res.dropped));
+    notify('Popular/Index', fmt(netMs, Date.now() - t0, inLen, framed.length, res.dropped, gapMs, lastPath));
     $done($response);
   }
 
