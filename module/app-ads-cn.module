@@ -2,8 +2,14 @@
 #!desc=肯德基 / 顺丰 / 掌上英雄联盟 / 微博 / 百度贴吧 / 威锋 / 墨迹天气 / 腾讯广点通 / 知乎 / 网易云音乐 / 网页推广弹窗 / 通用广告拦截（抓包确认）
 
 [Rule]
-DOMAIN,dynamicad.kfc.com.cn,REJECT
-DOMAIN,sares.kfc.com.cn,REJECT
+# 肯德基（2026-12-13 抓包修正）：dynamicad.kfc.com.cn 是「首页动态组件配置 API」，不是纯广告域——
+# /api/app/newad/{bootStrap,multiBrand,notHomepage,grid,promotionzone,newFeeds} 返回
+# 开屏广告 + 首页 tab/头部/推荐/feed 等整套配置；sares.kfc.com.cn 同时承载广告素材
+# (/uatfile/ad/) 与配置素材 (/uatfile/autoJson/) CDN。整域 REJECT 会导致首页刷新失败、
+# 图片加载不出来，故这两域必须放行（之前整域拦截正是「主页面无法刷新」的原因）。
+# 只保留 KFC 广告追踪域：adttrackingprd / trackingprd（pcp-pic 是商品/活动图片 CDN，不能拦）。
+DOMAIN-SUFFIX,adttrackingprd.hwwt8.com,REJECT
+DOMAIN-SUFFIX,trackingprd.hwwt8.com,REJECT
 DOMAIN,ubs.sf-express.com,REJECT
 DOMAIN-SUFFIX,mcs-mimp-web.sf-express.com,REJECT
 DOMAIN-SUFFIX,pgdt.gtimg.cn,REJECT
@@ -13,7 +19,6 @@ DOMAIN-SUFFIX,mi.gdt.qq.com,REJECT
 # 掌上英雄联盟：腾讯广点通开屏广告拉取接口 /exapp（Charles 抓包确认，2026-12-05）
 DOMAIN-SUFFIX,us.l.qq.com,REJECT
 DOMAIN-SUFFIX,zhihu-analytics.zhihu.com,REJECT
-DOMAIN-SUFFIX,hwwt8.com,REJECT
 # 网易云音乐：广告素材域（抓包确认，独立第三方域，拦截不影响主业务）
 DOMAIN-SUFFIX,reachmax.cn,REJECT
 # 微博：19 条缓存广告（wbpullad.lua）素材域，抓包确认素材 100% 落在这两个域
