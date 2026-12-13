@@ -17,3 +17,10 @@ script/verify_scripts.js
 .idea/
 .DS_Store
 Thumbs.db
+
+# 本地调试产物（tools/publish-lan.js 生成，全部落在 build/）
+build/
+
+# 本地调试工具与抓包样本（不随仓库分发，仅本地使用）
+tools/
+tests/
