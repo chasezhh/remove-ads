@@ -38,6 +38,7 @@ var TS_KEY = 'bili_popular_t0';
 var NT_KEY = 'bili_popular_last_notify';
 var LAST_KEY = 'bili_popular_last_req';   // 上一个「正式」接口请求的时间
 var LAST_P_KEY = 'bili_popular_last_path'; // 上一个「正式」接口请求的路径
+var TRACE_KEY = 'bili_recent_paths';       // 最近 30 个正式接口路径（调试用）
 
 function notify(subtitle, body) {
   if (!NOTIFY) return;
@@ -347,11 +348,14 @@ function log() {
     return null;
   }
 
+  /* 优先用内置 inflate：实测 Shadowrocket 的 $utils.ungzip 可能返回原缓冲区的一段，
+   * 长度对得上但内容是未解压的字节。内置实现失败时才退回 $utils。 */
   function decompress(u8) {
+    try { return gunzip(u8); } catch (e) { /* 退回宿主实现 */ }
     if (typeof $utils !== 'undefined' && $utils && typeof $utils.ungzip === 'function') {
-      try { return new Uint8Array($utils.ungzip(u8)); } catch (e) { /* 走 JS 兜底 */ }
+      try { return new Uint8Array($utils.ungzip(u8)); } catch (e) {}
     }
-    return gunzip(u8);
+    throw new Error('decompress failed');
   }
 
   function fmt(netMs, scriptMs, inLen, outLen, dropped, gapMs, lastPath) {
@@ -370,8 +374,15 @@ function log() {
         if (/Popular\/Index/.test(u)) {
           $persistentStore.write(String(now0), TS_KEY);
         } else if (!/\/log\/(mobile|pbmobile)|cm\.bilibili\.com|dataflow\.|open\/monitor/.test(u)) {
+          var rel = u.replace(/^https?:\/\/[^/]+/, '').slice(0, 60);
           $persistentStore.write(String(now0), LAST_KEY);   // 只记正式接口，心跳不算
-          $persistentStore.write(u.replace(/^https?:\/\/[^/]+/, '').slice(0, 46), LAST_P_KEY);
+          $persistentStore.write(rel, LAST_P_KEY);
+          try {
+            var arr = JSON.parse($persistentStore.read(TRACE_KEY) || '[]');
+            arr.push([now0, rel]);
+            if (arr.length > 30) arr = arr.slice(-30);
+            $persistentStore.write(JSON.stringify(arr), TRACE_KEY);
+          } catch (e2) {}
         }
       } catch (e) {}
       $done({});

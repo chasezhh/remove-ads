@@ -28,8 +28,32 @@
 
 var SCRIPT_VERSION = 'bili-view-20261214a';
 var DEBUG = false;
+var NOTIFY = false;
+var STRIP_CM = true;        // 额外删除顶层的 AdsControlDto 广告控制字段（实测不清它，删掉卡片后广告仍会被重新渲染）         // 调试时开；正式模块保持关闭
+var NOTIFY_GAP = 2000;
+var NT_KEY = 'bili_view_last_notify';
+var TRACE_KEY = 'bili_recent_paths';
 var MAX_MSG = 8 * 1024 * 1024;
 var MARK = 'bilibili.ad.v1.';   // Any type_url 里的推广标记
+
+function recent() {
+  try {
+    var arr = JSON.parse($persistentStore.read(TRACE_KEY) || '[]');
+    var now = Date.now();
+    return arr.slice(-5).map(function (x) { return x[1].split('?')[0].slice(-28); }).join(' > ');
+  } catch (e) { return ''; }
+}
+
+function notify(sub, body) {
+  if (!NOTIFY) return;
+  try {
+    var now = Date.now();
+    var last = parseInt($persistentStore.read(NT_KEY) || '0', 10) || 0;
+    if (now - last < NOTIFY_GAP) return;
+    $persistentStore.write(String(now), NT_KEY);
+    $notification.post('B站视频页', sub, body);
+  } catch (e) {}
+}
 
 function log() {
   if (!DEBUG) return;
@@ -270,6 +294,52 @@ function filterPause(b, start, end, st) {
   return { buf: res, changed: true };
 }
 
+function countOcc(b, needle) {
+  var m = needle.length, first = needle.charCodeAt(0), last = b.length - m, n = 0;
+  for (var i = 0; i <= last; i++) {
+    if (b[i] !== first) continue;
+    var ok = true;
+    for (var j = 1; j < m; j++) { if (b[i + j] !== needle.charCodeAt(j)) { ok = false; break; } }
+    if (ok) n++;
+  }
+  return n;
+}
+
+function hexHead(b, n) {
+  var s = '';
+  for (var i = 0; i < Math.min(n, b.length); i++) {
+    var h = b[i].toString(16);
+    s += (h.length < 2 ? '0' + h : h) + ' ';
+  }
+  return s.toUpperCase().trim();
+}
+
+function fingerprint(b) {
+  var fs = scanFields(b, 0, b.length);
+  var ones = 0;
+  if (fs) for (var i = 0; i < fs.length; i++) if (fs[i].no === 1 && fs[i].wt === 2) ones++;
+  return b.length + 'B / 顶层' + (fs ? fs.length : -1) + ' / field1×' + ones +
+         ' / type_url×' + countOcc(b, 'type.googleapis.com/') +
+         ' / ad标记×' + countOcc(b, MARK);
+}
+
+/* 顶层删除含指定标记的字段（用于干掉 ViewReply 里的 AdsControlDto 广告配置） */
+function stripTopWith(b, needle, st) {
+  var fs = scanFields(b, 0, b.length);
+  if (!fs) return null;
+  var kept = [], total = 0, dropped = 0, i, f;
+  for (i = 0; i < fs.length; i++) {
+    f = fs[i];
+    if (f.wt === 2 && countOcc(b.subarray(f.vs, f.ve), needle) > 0) { dropped++; continue; }
+    kept.push(b.subarray(f.start, f.end));
+    total += f.end - f.start;
+  }
+  if (!dropped) return null;
+  var res = new Uint8Array(total), o = 0;
+  for (i = 0; i < kept.length; i++) { res.set(kept[i], o); o += kept[i].length; }
+  return { buf: res, changed: true, dropped: dropped };
+}
+
 /* ---------- 入口 ---------- */
 function toBytes(body) {
   if (body && typeof body === 'object' && typeof body.length === 'number') return body;
@@ -281,11 +351,14 @@ function toBytes(body) {
   return null;
 }
 
+/* 优先用内置 inflate：实测 Shadowrocket 的 $utils.ungzip 可能返回原缓冲区的一段，
+ * 长度对得上但内容是未解压的字节，靠它会导致结构解析失败。内置实现失败时才退回 $utils。 */
 function decompress(u8) {
+  try { return gunzip(u8); } catch (e) {}
   if (typeof $utils !== 'undefined' && $utils && typeof $utils.ungzip === 'function') {
     try { return new Uint8Array($utils.ungzip(u8)); } catch (e) {}
   }
-  return gunzip(u8);
+  throw new Error('decompress failed');
 }
 
 function run() {
@@ -300,11 +373,27 @@ function run() {
   var payload;
   try {
     payload = flag === 0 ? u8.subarray(5, bodyEnd) : decompress(u8.subarray(5, bodyEnd));
+    // 兜底：若解出的内容仍是「5 字节帧 + gzip」，继续剥（最多 3 层）
+    for (var lvl = 0; lvl < 3; lvl++) {
+      if (payload.length < 6) break;
+      var f0 = payload[0];
+      if (f0 !== 0 && f0 !== 1) break;
+      var l2 = ((payload[1] << 24) | (payload[2] << 16) | (payload[3] << 8) | payload[4]) >>> 0;
+      if (5 + l2 !== payload.length) break;
+      if (f0 === 0) { payload = payload.subarray(5); break; }
+      payload = decompress(payload.subarray(5));
+    }
   } catch (e) { $done({}); return; }
   if (!payload || payload.length > MAX_MSG) { $done({}); return; }
 
   var url = '';
   try { url = ($request && $request.url) ? $request.url : ''; } catch (e) {}
+
+  var diag = '帧[' + hexHead(u8, 6) + '] 载荷[' + hexHead(payload, 6) + ']' +
+             ' flag=' + flag + ' len=' + len + ' total=' + u8.length +
+             ' 载荷长=' + payload.length +
+             ' 同一对象=' + (payload.length === u8.length ? 'Y' : 'N') +
+             ' utils=' + (typeof $utils !== 'undefined' && $utils && $utils.ungzip ? 'Y' : 'N');
 
   var st = { dropped: 0 };
   var res;
@@ -313,9 +402,18 @@ function run() {
       ? filterPause(payload, 0, payload.length, st)
       : filterMsg(payload, 0, payload.length, st);
   } catch (e) { $done({}); return; }
-  if (!res || st.dropped === 0) { $done({}); return; }
+  if (!res || st.dropped === 0) {
+    notify(url.split('/').pop() || '?', '未命中 · ' + fingerprint(payload) + (recent() ? '\n近: ' + recent() : ''));
+    $done({}); return;
+  }
 
   var out = res.buf;
+  if (STRIP_CM) {
+    try {
+      var cm = stripTopWith(out, 'AdsControlDto', {});
+      if (cm && cm.changed) { out = cm.buf; st.dropped += cm.dropped; }
+    } catch (e) {}
+  }
   var framed = new Uint8Array(5 + out.length);
   framed[0] = 0;
   framed[1] = (out.length >>> 24) & 0xff;
@@ -325,6 +423,7 @@ function run() {
   framed.set(out, 5);
 
   log('dropped', st.dropped, 'cards', payload.length, '->', out.length);
+  notify(url.split('/').pop(), '删 ' + st.dropped + ' 处 · ' + payload.length + ' → ' + out.length + ' B' + (recent() ? '\n近: ' + recent() : ''));
   $response.body = framed;
   $done($response);
 }

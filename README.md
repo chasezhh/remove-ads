@@ -218,6 +218,17 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 - 主配置 `sr_cnip_ad-slim.conf` 的 `[MITM] hostname` 已移除全部 B 站域名，交由模块追加
 - `[URL Rewrite]` 只保留能作用于 grpc 主机的两条，其余规则在不解密时不会触发，已删除
 
+#### ⑥-3 视频页推广：两个容易踩的坑（2026-12-14 实测）
+
+- **`$utils.ungzip` 不可靠**：Shadowrocket 上它可能返回「原缓冲区的一段」——长度对得上，
+  但字节没被解压，导致 protobuf 解析失败、脚本静默 fail-open。两个脚本已改为
+  **优先用内置 inflate**，宿主实现只在自研实现失败时兜底。
+- **只删推广卡片不够**：`ViewReply` 顶层还有一块 `AdsControlDto` 广告控制配置，
+  仅删除列表里的推广卡时，App 会按这份配置把广告位重新渲染出来。
+  `bilibili_view_slim.js` 现在会一并删除顶层含 `AdsControlDto` 的字段。
+  实测同一响应：只删卡片 175,523 → 151,146 B（仍有 ad 标记，广告仍在）；
+  连 `AdsControlDto` 一起删 175,523 → 122,707 B（无 ad 标记，广告消失）。
+
 代价（放弃部分去广告能力换取速度）：
 
 - 开屏广告（`x/v2/splash/*`）、首页推荐流（`x/v2/feed/index`）在 `app.bilibili.com`，不再拦截
