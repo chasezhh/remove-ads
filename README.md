@@ -31,6 +31,24 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 GitHub 远程地址。
 
 > `tieba_strip_ad.js`、`kfc_strip_ad.js`、`bilibili_popular_slim.js` 是本仓库修改**响应体**的脚本。
+
+### 本地调试（tools/）
+
+改脚本不需要连手机、不需要重新抓包：
+
+```bash
+node tools/replay.js tests/fixtures/popular_index.bin   # 用真实抓包回放：条数 / 字节 / 耗时
+node tools/publish-lan.js                               # 发布到局域网 + 生成调试模块
+```
+
+- `tools/replay.js`：内置 `$request` / `$response` / `$done` / `$persistentStore` / `$notification` 桩，
+  直接拿 `tests/fixtures/*.bin` 里的真实响应跑脚本，输出帧头、条数变化、字节数和耗时。
+  `--all` 可一次跑完整个 fixtures 目录。
+- `tools/publish-lan.js`：把脚本拷到局域网 HTTP 目录（副本的 `NOTIFY` 强制打开），
+  以 `module/bilibili.module` 为模板生成 `module/bilibili.debug.module`，
+  脚本地址带时间戳版本号，自动绕过 Shadowrocket 的脚本缓存。
+
+调试模块用完换回正式模块即可；`module/*.debug.module` 已在 `.gitignore` 中。
 >
 > **贴吧**：广告卡片由服务端混在 protobuf 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）、
 > `frs/generalTabList`（Tab 列表页）、`frs/threadlist`（吧内帖子列表页）与
@@ -182,6 +200,29 @@ sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
 已知代价（上游脚本同样存在）：改写过 protobuf 的接口输出统一为 `flag=0` 明文，
 热门页一页由 30 KB 变 224 KB，`PlayViewUnite` 4.5 倍、`MainList` 4.8 倍。
 要压回去必须在 JSC 内实现 deflate，暂未做；这也是后续继续优化的方向。
+
+#### ⑥-2 MITM 解密范围是真正的瓶颈（2026-12-13 实测）
+
+排查过程排除项：脚本执行 2 ms、网络 248 ms、拒绝规则、无脚本对照——都不能解释
+「从推荐页切到热门页要 5 秒」。最终定位到 **解密范围**：
+
+| 条件 | 热门页表现 |
+|---|---|
+| MITM 关闭 | 快 |
+| 解密 B 站 7 个域名（app / api / live / vc / manga / grpc / biliapi）+ 任意脚本组合 | 慢（约 5 秒） |
+| 只解密 `grpc.biliapi.net` | **快**（带不带热门脚本都一样快） |
+
+因此：
+
+- `module/bilibili.module` 的 `[MITM]` 只 `%APPEND% grpc.biliapi.net`
+- 主配置 `sr_cnip_ad-slim.conf` 的 `[MITM] hostname` 已移除全部 B 站域名，交由模块追加
+- `[URL Rewrite]` 只保留能作用于 grpc 主机的两条，其余规则在不解密时不会触发，已删除
+
+代价（放弃部分去广告能力换取速度）：
+
+- 开屏广告（`x/v2/splash/*`）、首页推荐流（`x/v2/feed/index`）在 `app.bilibili.com`，不再拦截
+- 直播间推荐位（`api.live.bilibili.com`）不再拦截
+- 保留：热门页（本仓库脚本）+ 仍走 grpc 的接口（View / PlayURL / DmView / MainList 等，可后续按同样方式扩展）
 
 ### ⑦ 网页优化脚本 → 主配置 `[Script]` 远程引用
 
