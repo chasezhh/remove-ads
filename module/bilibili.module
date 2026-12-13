@@ -27,16 +27,14 @@ DOMAIN-SUFFIX,dataflow.biliapi.com,REJECT
 
 [Script]
 # 热门页：本仓库字节级脚本，只按 protobuf 字段号删推广 item，不做全量解码
-# 请求阶段只记时间戳，响应阶段算「网络 + 脚本」耗时并用系统通知弹出
-bilibili.popular.req = type=http-request,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.show\.v1\.Popular\/Index$,script-path=http://192.168.1.95:8081/bilibili_popular_slim.js,script-update-interval=86400,enable=true
+# 脚本默认 NOTIFY=false 不弹系统通知（需要调试耗时再打开，并临时加一条 http-request 记录时间戳）
+bilibili.popular = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.show\.v1\.Popular\/Index$,requires-body=1,binary-body-mode=1,max-size=0,timeout=10,script-update-interval=3600,enable=true,script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/bilibili_popular_slim.js?v=20261213b
 
-bilibili.popular = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.show\.v1\.Popular\/Index$,requires-body=1,binary-body-mode=1,max-size=0,timeout=10,script-update-interval=86400,enable=true,script-path=http://192.168.1.95:8081/bilibili_popular_slim.js
-
-bilibili.json = type=http-response,pattern=^https:\/\/app\.bilibili\.com\/x\/(?:v2\/(?:splash\/(?:list|show|event\/list2)|feed\/index(?:\/story)?|account\/(?:mine(?:\/ipad)?|myinfo))|resource\/show\/tab(?:\/v2)?)\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
-bilibili.live = type=http-response,pattern=^https:\/\/api\.live\.bilibili\.com\/xlive\/(?:app-interface\/v2\/index\/feed|app-room\/v1\/index\/getInfoBy(?:Room|User))\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
+bilibili.json = type=http-response,pattern=^https:\/\/app\.bilibili\.com\/x\/(?:v2\/(?:splash\/(?:list|show|event\/list2)|feed\/index(?:\/story)?|account\/(?:mine(?:\/ipad)?|myinfo))|resource\/show\/tab(?:\/v2)?)\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=0,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
+bilibili.live = type=http-response,pattern=^https:\/\/api\.live\.bilibili\.com\/xlive\/(?:app-interface\/v2\/index\/feed|app-room\/v1\/index\/getInfoBy(?:Room|User))\?,requires-body=1,max-size=-1,engine=webview,timeout=30,script-update-interval=0,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
 
 # 其余 protobuf 接口仍用上游脚本；Popular/Index 已摘出交给 bilibili.popular
-bilibili.protobuf = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.(?:app\.(?:dynamic\.v2\.Dynamic\/DynAll|view(?:unite)?\.v1\.View\/(?:View|ViewProgress|RelatesFeed|AIRelateAsync)|playurl\.v1\.PlayURL\/PlayView|playerunite\.v1\.Player\/PlayViewUnite)|polymer\.app\.search\.v1\.Search\/SearchAll|community\.service\.dm\.v1\.DM\/DmView|main\.community\.reply\.v1\.Reply\/MainList|pgc\.gateway\.player\.v2\.PlayURL\/PlayView)$,requires-body=1,binary-body-mode=1,max-size=-1,engine=webview,timeout=30,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.response.js
+bilibili.protobuf = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.(?:app\.(?:dynamic\.v2\.Dynamic\/DynAll|view(?:unite)?\.v1\.View\/(?:View|ViewProgress|RelatesFeed|AIRelateAsync)|playurl\.v1\.PlayURL\/PlayView|playerunite\.v1\.Player\/PlayViewUnite)|polymer\.app\.search\.v1\.Search\/SearchAll|community\.service\.dm\.v1\.DM\/DmView|main\.community\.reply\.v1\.Reply\/MainList|pgc\.gateway\.player\.v2\.PlayURL\/PlayView)$,requires-body=1,binary-body-mode=1,max-size=-1,engine=webview,timeout=30,script-update-interval=0,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.response.js
 
 [MITM]
 # 【必须带 %APPEND%】模块的 hostname 是「替换式」的：不加 %APPEND% 会覆盖主配置

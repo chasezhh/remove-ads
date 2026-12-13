@@ -30,9 +30,9 @@
  *          -> $done({}) 原样放行（fail-open），绝不写坏热门页响应。
  */
 
-var SCRIPT_VERSION = 'bili-popular-20261213a';
+var SCRIPT_VERSION = 'bili-popular-20261213b';
 var DEBUG = false;
-var NOTIFY = true;          // 弹系统通知显示耗时；不想要时改 false
+var NOTIFY = false;         // 默认关闭系统通知；调试时改 true，并临时加一条 http-request 脚本记录时间戳
 var NOTIFY_GAP = 3000;      // 两条通知的最小间隔(ms)，避免连续翻页刷屏
 var TS_KEY = 'bili_popular_t0';
 var NT_KEY = 'bili_popular_last_notify';
