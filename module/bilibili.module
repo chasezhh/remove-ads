@@ -23,6 +23,9 @@ DOMAIN-SUFFIX,dataflow.biliapi.com,REJECT
 # 热门页：本仓库字节级脚本，按 protobuf 字段号删推广 item
 bilibili.popular = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.show\.v1\.Popular\/Index$,requires-body=1,binary-body-mode=1,max-size=0,timeout=10,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/bilibili_popular_slim.js?v=20261213d
 
+# 视频页推广：相关推荐里的推广卡整卡删除；暂停浮层广告整段删除
+bilibili.view = type=http-response,pattern=^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.viewunite\.v1\.View\/(?:View|RelatesFeed|PlayPause)$,requires-body=1,binary-body-mode=1,max-size=0,timeout=10,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/chasezhh/remove-ads/master/script/bilibili_view_slim.js?v=20261214a
+
 # 开屏 / 推荐流 / 我的页模块位（Sparkle，需 app.bilibili.com 已解密）
 bilibili.json = type=http-response,pattern=^https:\/\/app\.bilibili\.com\/x\/(?:v2\/(?:splash\/(?:list|show|event\/list2)|feed\/index(?:\/story)?|account\/(?:mine(?:\/ipad)?|myinfo))|resource\/show\/tab(?:\/v2)?)\?,requires-body=1,max-size=1048576,timeout=10,script-update-interval=86400,enable=true,script-path=https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
 
