@@ -59,10 +59,10 @@ DOMAIN-SUFFIX,xdplt.com,REJECT
 DOMAIN-SUFFIX,ubixioe.com,REJECT
 DOMAIN,open.e.kuaishou.com,REJECT
 DOMAIN,gdfp.gifshow.com,REJECT
-# 百度贴吧：推荐页穿山甲（csj/bear）广告素材域（抓包确认 image_urls 与 adLog 的 ad_pic 均指向它）
-# 注意：douyinpic.com 是字节系通用图片 CDN，这里只精确拦 p3-sign 子域；
-#      若发现抖音等 App 图片异常，删掉本条即可
-DOMAIN,p3-sign.douyinpic.com,REJECT
+# 百度贴吧：推荐页穿山甲（csj/bear）广告素材域
+# 2026-12-20 移除：p3-sign.douyinpic.com 是字节系通用图片 CDN，
+# 抖音订单页的封面图也走它，实测被本条 REJECT 后图片加载不出来，故删除。
+# 若以后要恢复贴吧广告素材拦截，需改用按 URL 路径匹配，不能整域拦。
 # 威锋（WeiFeng App 7.1.2）：广告 SDK（威锋/元启智光 SSP）。Charles 抓包 2026-12-06：
 #   adx.yuanqizhiguang.cn  /sdk/ad/get（开屏配置）、/ssp/ad/list（首页广告位 ptype=3）
 #   ctrace.yuanqizhiguang.cn  /thirdSimple（10 路聚合竞价，带 lastSplashShowTime）
