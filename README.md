@@ -8,6 +8,7 @@ Shadowrocket 去广告规则仓库。把主配置里的巨型上游广告规则�
 ```
 adblock.list            段4  AdBlock 广告规则集    35,976 条  → RULE-SET 引用   [外部 ①]
 johnshall.list          段4b Johnshall 纯广告规则  46,528 条  → RULE-SET 引用   [外部 ②]
+awa.list                段4c AWAvenue 纯广告规则（Only.Ads 过滤快照）  525 条  → RULE-SET 引用   [外部 ⑨]
 module/
   bilibili.module       BiliBili 去广告    3 条域名拒绝 + 14 条 URL Rewrite + 4 个脚本（热门页脚本本仓库自建）  [外部脚本 ⑥]
   app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/贴吧/威锋/墨迹天气/通用追踪    [本仓库自建]
@@ -20,7 +21,9 @@ script/
   tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页/Tab页/吧内列表/帖子详情页，删除 protobuf 响应里的广告字段）  [本仓库自建]
   kfc_strip_ad.js       肯德基去广告（开屏/附近门店/弹窗广告，JSON 响应字段清理，保留首页配置）  [本仓库自建]
   bilibili_popular_slim.js  B站热门页去广告（gRPC protobuf 按字段号删推广 item，不做全量解码）  [本仓库自建]
-sr_cnip_ad-slim.conf    瘦身后的主配置  53.7 KB / 1,331 行
+maintenance/
+  sync-awa.js           重新生成 awa.list 的同步/过滤脚本（拉 AWAvenue Only.Ads → 去重过滤 → 写文件）
+sr_cnip_ad-slim.conf    瘦身后的主配置  55.1 KB / 1,352 行
 ```
 
 标注 `[外部 N]` 的文件内容引用自其他项目，完整来源地址见下方「外部来源标注」；
@@ -100,7 +103,7 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 | 1 | 代理豁免 | 父域被广告规则 REJECT、必须放行的域名 |
 | 2 | 用户自定义 | 原有 PROXY/DIRECT 规则 |
 | 3 | 手工 Reject | |
-| **4** | **RULE-SET × 2** | **adblock.list + johnshall.list** |
+| **4** | **RULE-SET × 3** | **adblock.list + johnshall.list + awa.list** |
 | 5 | 手工 Proxy | |
 
 **模块规则优先于配置规则。** 若某域名被模块 REJECT 覆盖而你需要它走代理，
@@ -109,6 +112,7 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 ## 维护方式
 
 - **改上游广告集** → 编辑 `adblock.list` / `johnshall.list`，push 后 Shadowrocket 自动更新
+- **更新 AWAvenue 快照** → `node maintenance/sync-awa.js`（拉上游 Only.Ads → 去重过滤 → 写 `awa.list`；`--check` 只检查不写入），然后 commit/push
 - **改某个 app 的规则** → 编辑对应 `.module`，不影响其他 app
 - **改脚本逻辑** → 编辑 `script/*.js`，push 后在 Shadowrocket 里下拉刷新配置即可生效
 - **改个人代理规则** → 编辑 `sr_cnip_ad-slim.conf` 的段 1 / 段 2 / 段 5
@@ -120,6 +124,7 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 - 原始 `[Rule]` 条目 83,581 = 主配置 1,047 + `.list` 82,504 + 模块 32
 - 丢失规则 **0** 条
 - 策略反转 **0** 处
+- AWAvenue Only.Ads 上游 684 条 → 过滤后保留 **525** 条（已覆盖 157、排除 Spotify heads 2、保护名单 0；明细见外部来源 ⑨）
 
 ## 外部来源标注
 
@@ -257,6 +262,26 @@ node tools/publish-lan.js                               # 发布到局域网 + �
   不删除页面主体 message」「回写只 `$done({body})`、不改响应头」的做法。
 - 说明：本仓库脚本为**独立实现**（自带零依赖的 protobuf wire format 编辑层），
   未拷贝其代码；仅按上述公开协议字段号定位广告字段。抓包验证见 `module/app-ads-cn.module` 注释。
+
+### ⑨ AWAvenue 秋风广告规则（Only.Ads）→ `awa.list`
+
+- 来源项目：TG-Twilight / AWAvenue-Ads-Rule（秋风广告规则）
+- 仓库地址：https://github.com/TG-Twilight/AWAvenue-Ads-Rule
+- 上游文件：`Filters/AWAvenue-Ads-Rule-Surge-RULE-SET-Only.Ads.list`
+- 快照版本：`1.7.9-release` / 更新 `2026-12-26 14:10:00 UTC+8`（上游 684 条纯广告规则）
+- 许可：上游为 **GPL-3.0**；`awa.list` 是过滤后的衍生快照，再分发请保留署名与许可说明。
+- 取用范围：只取 **Only.Ads** 纯广告变体（不含隐私统计 / 不受欢迎类，避免误伤遥测/统计类业务）。
+- 过滤规则（`maintenance/sync-awa.js`）：
+  - 去掉已被本仓库现有规则覆盖的条目（`adblock.list` / `johnshall.list` / 主配置 / `module/*.module`，无论策略）→ 157 条
+  - 去掉保护名单（本仓库脚本/模块依赖的 KFC、墨迹、B 站、贴吧等核心主机）→ 0 条
+  - 明确排除 Spotify 音频广告 CDN `heads-fa.spotify.com`、`heads-ak.spotify.com.edgesuite.net`
+    （保持配置里 `spotify.com` 走 PROXY 的现有行为）→ 2 条
+  - 保留 **525 条**（498 `DOMAIN` + 11 `DOMAIN-SUFFIX` + 3 `DOMAIN-KEYWORD` + 13 `IP-CIDR`）；
+    `IP-CIDR` 行去掉 `no-resolve`，与 `adblock.list` / `johnshall.list` 格式一致
+- 维护：`node maintenance/sync-awa.js` 重新拉取并生成；`--check` 只比对不写入。上游更新后可按需刷新快照。
+- 备注：不要改成直接订阅上游 Shadowrocket 模块——其 `pre-matching` 优先级会盖过本仓库配置里的 PROXY 规则
+  （Spotify `heads-*`、`metrics.icloud.com` 等会被抢拦）；如需连隐私统计一起拦，可把脚本里的上游换成
+  `Surge-RULE-SET.list`（完整版）/ `-No.Privacy` 变体后重新生成。
 
 ---
 
