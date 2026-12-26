@@ -1,7 +1,7 @@
 # remove-ads
 
 Shadowrocket 去广告规则仓库。把主配置里的巨型上游广告规则集和 app 专属规则抽离成独立文件，
-主配置从 3.11 MB 降到 57 KB（缩减 98.2%），Shadowrocket 加载速度显著提升。
+主配置从 3.11 MB 降到约 55 KB（缩减约 98.3%），Shadowrocket 加载速度显著提升。
 
 ## 文件结构
 
@@ -10,7 +10,7 @@ adblock.list            段4  AdBlock 广告规则集    35,976 条  → RULE-SE
 johnshall.list          段4b Johnshall 纯广告规则  46,528 条  → RULE-SET 引用   [外部 ②]
 awa.list                段4c AWAvenue 纯广告规则（Only.Ads 过滤快照）  525 条  → RULE-SET 引用   [外部 ⑨]
 module/
-  bilibili.module       BiliBili 去广告    3 条域名拒绝 + 14 条 URL Rewrite + 4 个脚本（热门页脚本本仓库自建）  [外部脚本 ⑥]
+  bilibili.module       BiliBili 去广告    3 条域名拒绝 + 9 条 URL Rewrite + 3 个脚本（热门页/视频页脚本本仓库自建，开屏/推荐流用 Sparkle）  [外部脚本 ⑥]
   app-ads-cn.module     国内 App 广告拦截  肯德基/顺丰/广点通/知乎/贴吧/威锋/墨迹天气/通用追踪    [本仓库自建]
   douyin.module         抖音头条系广告拦截  22 条遥测与素材域名                     [本仓库自建]
   sr_proxy_exempt.module 代理豁免（自定义域名走代理，须置于 GMOogway 模块之上）      [本仓库自建]
@@ -21,38 +21,21 @@ script/
   tieba_strip_ad.js     百度贴吧去广告（推荐页/进吧页/Tab页/吧内列表/帖子详情页，删除 protobuf 响应里的广告字段）  [本仓库自建]
   kfc_strip_ad.js       肯德基去广告（开屏/附近门店/弹窗广告，JSON 响应字段清理，保留首页配置）  [本仓库自建]
   bilibili_popular_slim.js  B站热门页去广告（gRPC protobuf 按字段号删推广 item，不做全量解码）  [本仓库自建]
+  bilibili_view_slim.js B站视频页去广告（View / RelatesFeed / PlayPause：删推广卡 + AdsControlDto 广告配置）  [本仓库自建]
 maintenance/
-  sync-awa.js           重新生成 awa.list 的同步/过滤脚本（拉 AWAvenue Only.Ads → 去重过滤 → 写文件）
+  sync-awa.js           重新生成 awa.list 的同步/过滤脚本（拉 AWAvenue Only.Ads → 去重过滤 → 写文件）  [本仓库自建]
 sr_cnip_ad-slim.conf    瘦身后的主配置  55.1 KB / 1,352 行
 ```
 
 标注 `[外部 N]` 的文件内容引用自其他项目，完整来源地址见下方「外部来源标注」；
 `[本仓库自建]` 为抓包实测或本地编写，无外部依赖。
 
-`script/` 下的脚本由主配置 `[Script]` 段或 `module/app-ads-cn.module` 通过远程 URL 引用，**无需手动添加**。
-原先这 3 个脚本用的是 `script-path=dyxs.js` 这类相对路径，依赖设备本地文件——
-换设备、重装 Shadowrocket 或清理缓存后就会失效。现已改为 GitHub 远程地址。
+`script/` 下的脚本由主配置 `[Script]` 段或 `module/*.module` 通过远程 URL 引用，**无需手动添加**。
+早期这 3 个脚本（dyxs / Mitaku / zhihu）用的是 `script-path=dyxs.js` 这类相对路径，依赖设备本地
+文件——换设备、重装 Shadowrocket 或清理缓存后就会失效。现已全部改为 GitHub 远程地址。
 
-> `tieba_strip_ad.js`、`kfc_strip_ad.js`、`bilibili_popular_slim.js` 是本仓库修改**响应体**的脚本。
+> `tieba_strip_ad.js`、`kfc_strip_ad.js`、`bilibili_popular_slim.js`、`bilibili_view_slim.js` 是本仓库修改**响应体**的脚本。
 
-### 本地调试（tools/）
-
-改脚本不需要连手机、不需要重新抓包：
-
-```bash
-node tools/replay.js tests/fixtures/popular_index.bin   # 用真实抓包回放：条数 / 字节 / 耗时
-node tools/publish-lan.js                               # 发布到局域网 + 生成调试模块
-```
-
-- `tools/replay.js`：内置 `$request` / `$response` / `$done` / `$persistentStore` / `$notification` 桩，
-  直接拿 `tests/fixtures/*.bin` 里的真实响应跑脚本，输出帧头、条数变化、字节数和耗时。
-  `--all` 可一次跑完整个 fixtures 目录。
-- `tools/publish-lan.js`：把脚本拷到局域网 HTTP 目录（副本的 `NOTIFY` 强制打开），
-  以 `module/bilibili.module` 为模板生成 `module/bilibili.debug.module`，
-  脚本地址带时间戳版本号，自动绕过 Shadowrocket 的脚本缓存。
-
-调试模块用完换回正式模块即可；`module/*.debug.module` 已在 `.gitignore` 中。
->
 > **贴吧**：广告卡片由服务端混在 protobuf 响应里下发，覆盖 `personalized`（推荐页）、`frs/page`（进吧页/详情页）、
 > `frs/generalTabList`（Tab 列表页）、`frs/threadlist`（吧内帖子列表页）与
 > `pb/page`（帖子详情页，2026-12-07 新增：删楼层里的「气泡广告」fn55）五个接口；
@@ -119,11 +102,14 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 
 ## 校验
 
-拆分后已验证规则等价性：
+以下为 2026-12-05 首次拆分时的等价性基线（之后模块/规则持续增改，条目数已不再一一对应）：
 
 - 原始 `[Rule]` 条目 83,581 = 主配置 1,047 + `.list` 82,504 + 模块 32
 - 丢失规则 **0** 条
 - 策略反转 **0** 处
+
+后续新增校验：
+
 - AWAvenue Only.Ads 上游 684 条 → 过滤后保留 **525** 条（已覆盖 157、排除 Spotify heads 2、保护名单 0；明细见外部来源 ⑨）
 
 ## 外部来源标注
@@ -148,7 +134,7 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 - 来源项目：GMOogway / shadowrocket-rules（`sr_reject_list.module`，约 20 万行）
 - 主地址：https://raw.githubusercontent.com/GMOogway/shadowrocket-rules/master/sr_reject_list.module
 - 备用直连：https://cdn.jsdelivr.net/gh/GMOogway/shadowrocket-rules@master/sr_reject_list.module
-- 引用位置：主配置第 849–850 行注释；由用户在 Shadowrocket「模块」页单独订阅。
+- 引用位置：主配置第 864–872 行注释；由用户在 Shadowrocket「模块」页单独订阅。
 - ⚠️ 该模块 REJECT 范围极广，可能覆盖本仓库 `sr_proxy_exempt.module` 中的自定义域名。
   因此 `module/sr_proxy_exempt.module` 必须置于其上方才能生效。
 
@@ -157,7 +143,7 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 - 来源项目：chasezhh / rules（`ssr/app_ad.list`）
 - 仓库地址：https://github.com/chasezhh/rules
 - 文件地址：https://github.com/chasezhh/rules/blob/master/ssr/app_ad.list
-- 引用位置：主配置第 514 行注释。移除原因：该 URL 是 GitHub 网页版而非规则文件，
+- 引用位置：主配置第 530 行注释。移除原因：该 URL 是 GitHub 网页版而非规则文件，
   Shadowrocket 无法解析，实际从未生效；其覆盖域名已由 ①② 涵盖。
   若需重新启用，应改用 raw 地址：
   `https://raw.githubusercontent.com/chasezhh/rules/master/ssr/app_ad.list`
@@ -168,17 +154,18 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 - 仓库地址：https://github.com/Maasea/sgmodule
 - `youtube.request.js`：https://raw.githubusercontent.com/Maasea/sgmodule/master/Script/Youtube/youtube.request.js
 - `youtube.response.js`：https://raw.githubusercontent.com/Maasea/sgmodule/master/Script/Youtube/youtube.response.js
-- 引用位置：主配置第 1279–1280 行（`youtube1` / `youtube2`）。
+- 引用位置：主配置第 1298–1299 行（`youtube1` / `youtube2`）。
 
-### ⑥ BiliBili 去广告脚本 → `module/bilibili.module` 远程引用
+### ⑥ BiliBili 去广告脚本（Sparkle）→ `module/bilibili.module` 远程引用
 
 - 来源项目：kokoryh / Sparkle（持续维护，2026-12-03 构建）
 - 仓库地址：https://github.com/kokoryh/Sparkle
 - `bilibili.json.js`：https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.json.js
-- `bilibili.protobuf.response.js`：https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/bilibili.protobuf.response.js
-- 引用位置：`module/bilibili.module` 第 23–25 行。
+- 引用位置：`module/bilibili.module` 第 30 行（`bilibili.json`：开屏 / 推荐流 / 我的页 / 标签页）。
 - 背景：原 BiliBili 规则引用的 `ddgksf2013/Scripts/bilibili_json.js` 与
   `BiliUniverse/ADBlock/js/*` 均已失效（404），故改用 Sparkle。
+- 说明：上游的 `bilibili.protobuf.response.js` 曾用于 gRPC protobuf 接口；2026-12-13 收窄 MITM 后已从
+  模块移除——热门页 / 视频页改由本仓库脚本处理（见 ⑥-1 / ⑥-3），其余 protobuf 接口暂未覆盖。
 
 #### ⑥-1 热门页脚本改由本仓库维护 → `script/bilibili_popular_slim.js`
 
@@ -188,7 +175,7 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 
 | 项目 | 上游脚本 | 本仓库脚本 |
 |---|---|---|
-| 脚本体积 | 128 KB | 13 KB |
+| 脚本体积 | 128 KB | 约 17 KB（当前） |
 | 单次耗时（Node/V8，233 KB 包） | 5.94 ms | 2.00 ms（`$utils.ungzip`）/ 9.85 ms（纯 JS 解压） |
 | 输出条数 | 11 → 9 | 11 → 9（逐条语义一致） |
 | 字节序 | protobuf-js 重排 | 保留原始顺序 |
@@ -215,15 +202,17 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 |---|---|
 | MITM 关闭 | 快 |
 | 解密 B 站 7 个域名（app / api / live / vc / manga / grpc / biliapi）+ 任意脚本组合 | 慢（约 5 秒） |
-| 只解密 `grpc.biliapi.net` | **快**（带不带热门脚本都一样快） |
+| 只解密 `grpc.biliapi.net` + `app.bilibili.com` | **快**（带不带热门脚本都一样快） |
 
 因此：
 
-- `module/bilibili.module` 的 `[MITM]` 只 `%APPEND% grpc.biliapi.net`
+- `module/bilibili.module` 的 `[MITM]` 只 `%APPEND% grpc.biliapi.net, app.bilibili.com`
 - 主配置 `sr_cnip_ad-slim.conf` 的 `[MITM] hostname` 已移除全部 B 站域名，交由模块追加
-- `[URL Rewrite]` 只保留能作用于 grpc 主机的两条，其余规则在不解密时不会触发，已删除
+- `[URL Rewrite]` 只保留能作用于这两个主机的 9 条（`splash/*`、`resource/ip`、`resource/top/activity`、
+  `search/square`、`Search/Default`、`Teenagers/ModeStatus`）；`api.bilibili.com` 等不再解密，
+  对应规则（pgc / live / manga 等）已删除
 
-#### ⑥-3 视频页推广：两个容易踩的坑（2026-12-14 实测）
+#### ⑥-3 视频页推广：两个容易踩的坑（2026-12-14 实测）→ `script/bilibili_view_slim.js`
 
 - **`$utils.ungzip` 不可靠**：Shadowrocket 上它可能返回「原缓冲区的一段」——长度对得上，
   但字节没被解压，导致 protobuf 解析失败、脚本静默 fail-open。两个脚本已改为
@@ -234,11 +223,14 @@ node tools/publish-lan.js                               # 发布到局域网 + �
   实测同一响应：只删卡片 175,523 → 151,146 B（仍有 ad 标记，广告仍在）；
   连 `AdsControlDto` 一起删 175,523 → 122,707 B（无 ad 标记，广告消失）。
 
-代价（放弃部分去广告能力换取速度）：
+代价（收窄 MITM 换速度后不再覆盖的部分）：
 
-- 开屏广告（`x/v2/splash/*`）、首页推荐流（`x/v2/feed/index`）在 `app.bilibili.com`，不再拦截
-- 直播间推荐位（`api.live.bilibili.com`）不再拦截
-- 保留：热门页（本仓库脚本）+ 仍走 grpc 的接口（View / PlayURL / DmView / MainList 等，可后续按同样方式扩展）
+- `api.bilibili.com`、`api.live.bilibili.com`、`api.vc.bilibili.com`、`manga.bilibili.com`、
+  `api.biliapi.net` 不再解密：直播间推荐位、漫画/追番、直播电商等对应的 URL Rewrite 规则已删除，不再拦截
+- Sparkle 的 `bilibili.protobuf.response.js` 一并移除：`PlayURL` / `DmView` / `MainList` 等其余
+  protobuf 接口未再挂脚本（可后续按 ⑥-1 / ⑥-3 的字节级方式扩展）
+- 保留：热门页（`bilibili_popular_slim.js`）、视频页（`bilibili_view_slim.js`）、开屏/推荐流/我的页
+  （Sparkle `bilibili.json.js`）与 9 条 URL Rewrite —— 都只需要 `grpc.biliapi.net` + `app.bilibili.com` 两台主机
 
 ### ⑦ 网页优化脚本 → 主配置 `[Script]` 远程引用
 
@@ -247,10 +239,10 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 - `freeok.js`：https://github.com/ddgksf2013/Scripts/raw/master/freeok.js
 - `cupbox.js`：https://github.com/ddgksf2013/Scripts/raw/master/cupbox.js
 - `zhenbuka.js`：https://github.com/ddgksf2013/Scripts/raw/master/zhenbuka.js
-- 引用位置：主配置第 1283–1287 行。
+- 引用位置：主配置第 1302–1306 行（freeok / cupbox / zhenbuka）。
 - 同仓库已移除的 12 个脚本（netflix/bdys/cokemv/pornhub/lezhu/bimi/18comic/555/
   gimytv/tkys/qianoo/libvio）：依赖的 `ddgksf2013/Html/*.css` 样式仓库被作者删除，
-  属死规则，已于 2026-12-04 清理，详见主配置第 1289–1293 行注释。
+  属死规则，已于 2026-12-04 清理，详见主配置第 1308–1312 行注释。
 
 ### ⑧ 贴吧 protobuf 字段号 / 去广告思路参考 → `script/tieba_strip_ad.js`
 
@@ -286,7 +278,8 @@ node tools/publish-lan.js                               # 发布到局域网 + �
 ---
 
 **本仓库自建、非外部引用**：`module/app-ads-cn.module`、`module/douyin.module`、
-`module/sr_proxy_exempt.module`、本地脚本 `script/dyxs.js` / `script/Mitaku.js` /
-`script/zhihu.js`（已修知乎 pattern 过宽与 `$done({})` 空响应两个 bug）/
-`script/tieba_strip_ad.js`（2026-12-06 按 .proto 字段号重写，修复「删广告后整页空白」），
-以及 app 专属规则——均由 Charles / Shadowrocket 抓包实测确认（2026-12-05 / 2026-12-06）。
+`module/sr_proxy_exempt.module`、`module/bilibili.module`（除其中引用的 Sparkle 脚本）、
+脚本 `script/dyxs.js` / `script/Mitaku.js` / `script/zhihu.js`（已修知乎 pattern 过宽与 `$done({})`
+空响应两个 bug）/ `script/tieba_strip_ad.js` / `script/kfc_strip_ad.js` / `script/bilibili_popular_slim.js` /
+`script/bilibili_view_slim.js`，以及 `maintenance/sync-awa.js` 与 `awa.list` 的过滤流程——均由
+Charles / Shadowrocket / mitmproxy 抓包实测或本地验证确认（2026-12-05 起）。
